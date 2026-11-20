@@ -1753,6 +1753,12 @@ body[data-theme="grifballhub"]::after{
       }
       .marker[data-thrust=true] .bolt {display:flex}
       .bolt svg {width:80%;height:80%;fill:#152028}
+      /* Leave room for both sidelines at the scale set by the two goal plates. */
+      .field:not(.vertical-court):has(.sigma-art:not([hidden])) {
+        height: auto;
+        aspect-ratio: 1.37;
+        min-height: min(350px, 56vh);
+      }
       .sigma-art {position:absolute;left:0;top:0;width:auto;height:auto;max-width:none;transform-origin:0 0;pointer-events:none}
       #renamePlayer {background:var(--panel-bg);color:var(--toolbar-text);border:1px solid var(--panel-border);border-radius:12px;min-width:min(300px,90vw)}
       #renamePlayer::backdrop {background:#121a2580}
@@ -3540,7 +3546,10 @@ body[data-theme="grifballhub"]::after{
           sigmaImage.style.transform = "matrix(" + sigmaPlacement(field.clientWidth, field.clientHeight).join(",") + ")";
         }
       }
-      new ResizeObserver(alignSigmaImage).observe(field);
+      new ResizeObserver(() => {
+        alignSigmaImage();
+        if (canvas.width !== field.clientWidth || canvas.height !== field.clientHeight) resizeCanvas();
+      }).observe(field);
 
       function applyBackgroundPreset(key) {
         sigmaImage.hidden = key !== "infinite-sigma";

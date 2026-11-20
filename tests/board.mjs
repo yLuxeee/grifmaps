@@ -125,6 +125,12 @@ try {
       await sigmaArt.decode();
       const matrix = new DOMMatrix(getComputedStyle(sigmaArt).transform);
       const rect = field.getBoundingClientRect();
+      if (!isVerticalCourt) {
+        for (const y of [0,sigmaArt.naturalHeight]) {
+          const edge = new DOMPoint(942,y).matrixTransform(matrix);
+          if (edge.y < -1 || edge.y > field.clientHeight+1) throw new Error("Stadium edge clipped at "+innerWidth);
+        }
+      }
       const plates = [[299,494],[1584,492]];
       const offsets = plates.map(([x,y],i) => {
         const p = new DOMPoint(x,y).matrixTransform(matrix);

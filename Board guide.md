@@ -8,7 +8,7 @@ Choose **Move**, click a player, and use the player inspector to change their ro
 
 **Save Position** stores the players’ coordinates, roles, thrust, names, colors, visibility, facing, and court orientation in this browser. Saved positions appear in the right panel. Drawings and live routes remain independent of named formations. When browser storage is unavailable, saves last for the session. Older coordinate-only formations load with thrust enabled.
 
-Double-click a player to open the name editor. Enter saves and Escape cancels. Reset Dots enables thrust for all eight players. Infinite Sigma aligns the centers of its two painted goal plates with the gameplay goal markers. The stadium scales uniformly and turns with the court. Depending on arena proportions, some scenery can fall outside the arena or leave space above and below the image.
+Double-click a player to open the name editor. Enter saves and Escape cancels. Reset Dots enables thrust for all eight players. Infinite Sigma aligns the centers of its two painted goal plates with the gameplay goal markers. The stadium scales uniformly and turns with the court. The horizontal Sigma court expands vertically to show both sidelines.
 
 ## Controls
 
