@@ -1765,6 +1765,7 @@ body[data-theme="grifballhub"]::after{
       #renamePlayer form {display:grid;gap:12px} #renamePlayer input {padding:8px;font:inherit}
       #renamePlayer menu {display:flex;gap:8px;justify-content:end;margin:0;padding:0} #renamePlayer button {padding:7px 12px;cursor:pointer}
       .field:not(.canvas-bg) .midfield {position:absolute;left:50%;top:50%;width:18%;aspect-ratio:1;border:1px solid var(--field-border);border-radius:50%;transform:translate(-50%,-50%);opacity:.5;pointer-events:none}
+      #sessionStatus {grid-column:1/-1;font-size:12px} #sessionStatus:empty {display:none}
       #saveStatus {font-size:11px;align-self:center}
       .play-arrow-line {vector-effect:non-scaling-stroke;stroke-width:3.2}
       .toolbar button[data-mode]::before {font:16px/1 system-ui}
@@ -1886,6 +1887,8 @@ body[data-theme="grifballhub"]::after{
             <div class="saved-list" id="savedList" role="list"></div>
 
             <button type="button" id="resetDots">Reset Dots</button>
+            <button type="button" id="resetSession">Reset to Default</button>
+            <output id="sessionStatus" aria-live="polite"></output>
             <button type="button" id="toggleCourtOrientation">Vertical Court</button>
             <button type="button" id="togglePieceShape">Arrows</button>
             
@@ -2044,6 +2047,8 @@ body[data-theme="grifballhub"]::after{
       let pointerOffset = { x: 0, y: 0 };
       let isDrawing = false;
       let lastPoint = null;
+      const sessionKey = "grifmaps.currentSession.v1";
+      let sessionReady = false, sessionDirty = false, sessionTimer;
       const formationKey = "grifmaps.savedPositions.v2";
       function readFormations() {
         try {
@@ -2114,6 +2119,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function positionMarker(marker, xPercent, yPercent) {
+        if (marker.dataset.x !== xPercent.toFixed(2) || marker.dataset.y !== yPercent.toFixed(2)) queueSessionSave();
         marker.style.left = `${xPercent}%`;
         marker.style.top = `${yPercent}%`;
         marker.dataset.x = xPercent.toFixed(2);
@@ -2526,6 +2532,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function applyState(state) {
+        queueSessionSave();
         if (!state) return;
         state.markers.forEach((markerState, index) => {
           const marker = markers[index];
@@ -2573,6 +2580,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function pushHistory(snapshot) {
+        queueSessionSave();
         history.past.push(snapshot);
         if (history.past.length > 100) {
           history.past.shift();
@@ -2602,6 +2610,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function setTheme(theme) {
+        queueSessionSave();
         document.body.dataset.theme = theme;
         const ink = getComputedStyle(document.body).getPropertyValue("--toolbar-text").trim();
         document.body.style.setProperty("--active-ink", getReadableTextColor(ink));
@@ -2920,6 +2929,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function setMode(newMode) {
+        queueSessionSave();
         mode = newMode;
         document.getElementById("modeName").textContent = {move:"Move", draw:"Draw", arrows:"Live Move", rotate:"Rotate"}[mode];
         document.getElementById("modeHint").textContent = {move:"Drag a player to move", draw:"Drag on the arena to draw", arrows:"Drag from a player to plot a route", rotate:"Click a player to rotate"}[mode];
@@ -3030,6 +3040,7 @@ body[data-theme="grifballhub"]::after{
             arrowDraft.points[arrowDraft.points.length - 1] = { x, y };
           }
           createOrUpdatePlayArrow(arrowDraft.marker, arrowDraft.points);
+          queueSessionSave();
           return;
         }
         if (rotationDraft
@@ -3043,6 +3054,7 @@ body[data-theme="grifballhub"]::after{
             event,
           );
           setMarkerRotation(rotationDraft.marker, nextRotation);
+          queueSessionSave();
           return;
         }
         if (!activeMarker || event.pointerId !== activePointerId) return;
@@ -3130,6 +3142,7 @@ body[data-theme="grifballhub"]::after{
         ctx.lineTo(point.x, point.y);
         ctx.stroke();
         drawingDirty = true;
+        queueSessionSave();
 
         lastPoint = point;
       }
@@ -3201,6 +3214,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function selectPlayer(marker) {
+        queueSessionSave();
         selectedPlayer?.removeAttribute("data-selected");
         selectedPlayer = marker;
         roleControl.disabled = thrustControl.disabled = !marker;
@@ -3987,7 +4001,7 @@ body[data-theme="grifballhub"]::after{
         }
       }
       window.addEventListener("keydown", event => {
-        if (renameDialog.open || event.altKey || event.target.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        if (!sessionReady || renameDialog.open || event.altKey || event.target.closest?.("input,textarea,select,[contenteditable=true]")) return;
         const combo = (event.ctrlKey || event.metaKey ? "Mod+" : "") +
           (event.shiftKey && (event.ctrlKey || event.metaKey) ? "Shift+" : "") + event.key.toUpperCase();
         const binding = keys.find(([,key]) => key === combo);
@@ -4123,6 +4137,147 @@ body[data-theme="grifballhub"]::after{
 
       renderThemeGrid();
       renderChallengeLevels();
+      const sessionStatus = document.getElementById("sessionStatus");
+      const rangeSettings = [brushSizeControl, dotSizeControl, arrowSpeedControl];
+      const encodedDrawings = new WeakMap();
+
+      function queueSessionSave() {
+        if (!sessionReady) return;
+        sessionDirty = true;
+        clearTimeout(sessionTimer);
+        sessionTimer = setTimeout(flushSession, 300);
+      }
+
+      function flushSession() {
+        clearTimeout(sessionTimer);
+        if (!sessionReady || !sessionDirty) return;
+        const board = getCurrentState();
+        const drawing = board.drawing;
+        board.drawing = null;
+        const settings = {
+          arena: backgroundSelect.value, theme: document.body.dataset.theme, mode,
+          brushColor: colorPicker.value, spawn: spawnToggle.checked,
+          selected: markers.indexOf(selectedPlayer),
+          drawer: !settingsDrawer.hidden, roster: document.querySelector(".roster").open,
+          shortcuts: document.getElementById("shortcuts").open,
+          quiz: quizModeToggle?.getAttribute("aria-pressed") === "true",
+        };
+        for (const input of rangeSettings) settings[input.id] = Number(input.value);
+        const snapshot = {version: 1, board, settings};
+        try {
+          if (drawing) {
+            if (!encodedDrawings.has(drawing)) encodedDrawings.set(drawing, drawing.toDataURL("image/png"));
+            board.drawing = encodedDrawings.get(drawing);
+          }
+          localStorage.setItem(sessionKey, JSON.stringify(snapshot));
+          sessionDirty = false;
+          sessionStatus.textContent = "";
+        } catch {
+          try {
+            if (!drawing) throw new Error();
+            board.drawing = null;
+            localStorage.setItem(sessionKey, JSON.stringify(snapshot));
+            sessionDirty = false;
+            sessionStatus.textContent = "Board saved. This drawing could not be stored.";
+          } catch {
+            sessionStatus.textContent = "Autosave unavailable in this browser.";
+          }
+        }
+      }
+
+      function validPoint(point) {
+        return point && [point.x, point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 100);
+      }
+
+      async function restoreSession() {
+        const app = document.querySelector("main");
+        try {
+          const raw = localStorage.getItem(sessionKey);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (saved?.version !== 1 || !Array.isArray(saved.board?.markers)) return;
+          const board = saved.board, prefs = saved.settings || {};
+          const state = getCurrentState();
+          state.markers = state.markers.map((defaults, i) => {
+            const m = board.markers[i];
+            if (!validPoint(m)) return defaults;
+            return {
+              x: m.x, y: m.y, rotation: Number.isFinite(m.rotation) ? m.rotation : 0,
+              label: typeof m.label === "string" ? m.label : defaults.label,
+              color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : defaults.color,
+              thrust: m.thrust !== false, highlight: m.highlight === true, hidden: m.hidden === true,
+            };
+          });
+          state.isVerticalCourt = board.isVerticalCourt === true;
+          state.useArrowPieceShape = board.useArrowPieceShape === true;
+          if (Array.isArray(board.fieldPoints) && board.fieldPoints.length === staticFieldPoints.length &&
+              board.fieldPoints.every(validPoint)) state.fieldPoints = board.fieldPoints;
+          else if (state.isVerticalCourt) state.fieldPoints = state.fieldPoints.map(rotatePointToVertical);
+          state.playArrows = Array.isArray(board.playArrows) ? board.playArrows.filter(route =>
+            Number.isInteger(route?.index) && route.index >= 0 && route.index < markers.length &&
+            Array.isArray(route.points) && route.points.length >= 2 && route.points.every(validPoint)) : [];
+          if (typeof board.drawing === "string" && board.drawing.startsWith("data:image/png;base64,")) {
+            app.inert = true;
+            try {
+              const image = new Image();
+              image.src = board.drawing;
+              await image.decode();
+              const bitmap = document.createElement("canvas");
+              bitmap.width = image.naturalWidth;
+              bitmap.height = image.naturalHeight;
+              bitmap.getContext("2d").drawImage(image, 0, 0);
+              encodedDrawings.set(bitmap, board.drawing);
+              state.drawing = bitmap;
+            } catch { sessionStatus.textContent = "The saved drawing could not be read."; }
+          }
+          if (themeOptions.some(t => t.value === prefs.theme)) setTheme(prefs.theme);
+          if ([...backgroundSelect.options].some(o => o.value === prefs.arena)) {
+            backgroundSelect.value = prefs.arena;
+            applyBackgroundPreset(prefs.arena);
+          }
+          for (const input of rangeSettings) {
+            if (Number.isFinite(prefs[input.id])) input.value = clamp(prefs[input.id], Number(input.min), Number(input.max));
+          }
+          handleDotSizeChange(dotSizeControl.value);
+          if (/^#[0-9a-f]{6}$/i.test(prefs.brushColor)) colorPicker.value = prefs.brushColor;
+          spawnToggle.checked = prefs.spawn === true;
+          field.classList.toggle("show-spawn", spawnToggle.checked);
+          if ([...modeButtons].some(b => b.dataset.mode === prefs.mode)) setMode(prefs.mode);
+          settingsDrawer.hidden = prefs.drawer === false;
+          settingsToggle.setAttribute("aria-expanded", String(!settingsDrawer.hidden));
+          document.querySelector(".roster").open = prefs.roster === true;
+          document.getElementById("shortcuts").open = prefs.shortcuts === true;
+          quizModeToggle?.setAttribute("aria-pressed", String(prefs.quiz === true));
+          applyState(state);
+          const selected = Number.isInteger(prefs.selected) && markers[prefs.selected];
+          selectPlayer(selected && !selected.classList.contains("is-hidden") ? selected : null);
+        } catch {
+          sessionStatus.textContent = "The previous session could not be opened.";
+        } finally {
+          app.inert = false;
+          sessionReady = true;
+        }
+      }
+
+      document.addEventListener("input", event => {
+        if (event.target.closest("#settingsList,.toolbar,#settingsDrawer")) queueSessionSave();
+      });
+      document.addEventListener("change", event => {
+        if (event.target.closest("#settingsDrawer")) queueSessionSave();
+      });
+      settingsToggle.addEventListener("click", queueSessionSave);
+      for (const details of document.querySelectorAll("details")) details.addEventListener("toggle", queueSessionSave);
+      window.addEventListener("pagehide", flushSession);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) flushSession(); });
+      document.getElementById("resetSession").addEventListener("click", () => {
+        if (!window.confirm("Reset the current board and settings to their defaults? Named formations will be kept.")) return;
+        try { localStorage.removeItem(sessionKey); }
+        catch { sessionStatus.textContent = "The stored session could not be cleared."; return; }
+        sessionReady = false;
+        clearTimeout(sessionTimer);
+        location.reload();
+      });
+      restoreSession();
 
     </script>
   </body>

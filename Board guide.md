@@ -10,6 +10,12 @@ Choose **Move**, click a player, and use the player inspector to change their ro
 
 Double-click a player to open the name editor. Enter saves and Escape cancels. Reset Dots enables thrust for all eight players. Infinite Sigma aligns the centers of its two painted goal plates with the gameplay goal markers. The stadium scales uniformly and turns with the court. The horizontal Sigma court expands vertically to show both sidelines.
 
+## Automatic sessions
+
+Grifmaps resumes the current board when you reopen it in the same browser profile at the same address. It stores player state, routes, drawings, the selected player, arena, theme, active tool, and board settings in localStorage. Changes save after a short pause in editing and when the page is hidden or closed.
+
+**Reset Dots** updates the current session. **Reset to Default** clears the automatic session and restores the original board and settings. Named formations keep their own storage entry. Undo and redo history starts fresh on each page load. If browser storage is unavailable or a drawing exceeds the available space, the saved positions panel displays the save status.
+
 ## Controls
 
 | Context | Input | Action |

@@ -8,10 +8,11 @@ import { once } from 'node:events';
 // Use an installed Chromium browser and its local debugging socket. No server or packages required.
 const executable = process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(path.join(tmpdir(), 'grifmaps-test-'));
-const browser = spawn(executable, ['--headless=new', '--disable-gpu', '--disable-background-networking',
+const launchBrowser = () => spawn(executable, ['--headless=new', '--disable-gpu', '--disable-background-networking',
   '--disable-extensions', '--no-first-run', '--disable-sync', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
   '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore','ignore','inherit'] });
-const closed = once(browser, 'exit');
+let browser = launchBrowser();
+let closed = once(browser, 'exit');
 const pending = new Map();
 let serial = 0, sessionId;
 const errors = [];
@@ -67,7 +68,8 @@ async function key(key, modifiers=0) {
   await send('Input.dispatchKeyEvent',{type:'keyDown',key,modifiers});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key,modifiers});
 }
-try {
+async function openBoard() {
+  sessionId = undefined;
   await connect();
   const {targetInfos} = await send('Target.getTargets');
   ({sessionId} = await send('Target.attachToTarget',{targetId:targetInfos.find(t=>t.type==='page').targetId,flatten:true}));
@@ -76,6 +78,9 @@ try {
   await send('Page.navigate',{url:process.env.BOARD_TEST_URL || new URL('../index.html', import.meta.url).href});
   for (let i=0;i<100 && !(await evaluate('document.readyState==="complete" && !!document.querySelector("#themeGrid button")'));i++)
     await new Promise(r=>setTimeout(r,50));
+}
+try {
+  await openBoard();
   assert.equal(await evaluate('markers.length'),8);
   for (let i=0;i<8;i++) {
     const original = await evaluate('getMarkerState(markers['+i+'])');
@@ -253,8 +258,58 @@ try {
     const {data}=await send('Page.captureScreenshot',{clip});
     await writeFile(process.env.SIGMA_PREVIEW,Buffer.from(data,'base64'));
   }
+  // Exercise the automatic session independently of the named formations.
+  const named = await evaluate('localStorage.getItem(formationKey)');
+  await evaluate('setTheme("vaporwave");handleDotSizeChange(dotSizeControl.value=60); spawnToggle.checked=true;spawnToggle.dispatchEvent(new Event("change",{bubbles:true}));colorPicker.value="#123456";brushSizeControl.value=13;arrowSpeedControl.value=7;togglePieceShapeButton.click(); selectPlayer(markers[1]);thrustControl.click();toggleCourtOrientationButton.click()');
+  await key('m');
+  await evaluate('markers[1].scrollIntoView({block:"center"})');
+  const [dx,dy] = await center(1);
+  await mouse('mousePressed',dx,dy,'left',1);await mouse('mouseMoved',dx-16,dy+24,'left',1);await mouse('mouseReleased',dx-16,dy+24,'left');
+  await key('a');
+  const [ax,ay]=await center(1);
+  await mouse('mousePressed',ax,ay,'left',1);await mouse('mouseMoved',ax+30,ay+23,'left',1);await mouse('mouseReleased',ax+30,ay+23,'left');
+  await key('d');
+  await mouse('mousePressed',ax,ay,'left',1);await mouse('mouseMoved',ax+36,ay+18,'left',1);await mouse('mouseReleased',ax+36,ay+18,'left');
+  const snapshot = () => evaluate(`(()=>{const {drawing,...board}=getCurrentState();return {board, drawing: drawing?.toDataURL(), theme:document.body.dataset.theme, arena:backgroundSelect.value, mode, selected:markers.indexOf(selectedPlayer),brush:colorPicker.value,size:dotSizeControl.value,weight:brushSizeControl.value,speed:arrowSpeedControl.value,spawn:spawnToggle.checked}})()`);
+  const expected = await snapshot();
+  assert.ok(expected.drawing && expected.board.playArrows.length);
+  async function reload() {
+    await evaluate('window.beforeReload=true');
+    await send('Page.reload');
+    for(let i=0;i<150;i++){
+      if(await evaluate('!window.beforeReload && typeof sessionReady!=="undefined" && sessionReady')) return;
+      await new Promise(r=>setTimeout(r,30));
+    }
+    throw new Error('Session did not finish restoring');
+  }
+  await reload();
+  assert.deepEqual(await snapshot(),expected);
+  assert.equal(await evaluate('localStorage.getItem(formationKey)'),named);
+  // Shut down the process, then open the same board with the same browser profile.
+  await key('t');
+  const lastEdit = await snapshot();
+  assert.notEqual(lastEdit.board.markers[1].thrust,expected.board.markers[1].thrust);
+  await send('Browser.close');
+  await closed;
+  await rm(path.join(profile,'DevToolsActivePort'),{force:true});
+  browser = launchBrowser(); closed = once(browser,'exit');
+  await openBoard();
+  for(let i=0;i<150 && !await evaluate('sessionReady');i++) await new Promise(r=>setTimeout(r,30));
+  assert.deepEqual(await snapshot(),lastEdit);
+  await evaluate('resetDotsButton.click()');
+  await reload();
+  assert.equal(await evaluate('markers.every(m=>m.dataset.thrust==="true") && markerPlayArrows.size===0'),true);
+  await evaluate('window.confirm=()=>true; document.getElementById("resetSession").click()');
+  for(let i=0;i<150 && !await evaluate('typeof sessionReady!=="undefined" && sessionReady && mode==="move" && backgroundSelect.value==="grid"');i++) await new Promise(r=>setTimeout(r,30));
+  assert.equal(await evaluate('localStorage.getItem(sessionKey)'),null);
+  assert.equal(await evaluate('localStorage.getItem(formationKey)'),named);
+  for(const invalid of ['{bad json',JSON.stringify({version:999,board:{}})]){
+    await evaluate('localStorage.setItem(sessionKey,'+JSON.stringify(invalid)+')');
+    await reload();
+    assert.equal(await evaluate('markers.length===8 && mode==="move" && getCanvasSnapshot()===null'),true);
+  }
   assert.deepEqual(errors,[]);
-  console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export and responsive layout.');
+  console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export, responsive layout, session reload, full browser restart and reset.');
 } finally {
   socket?.close(); browser.kill(); await closed;
   await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
