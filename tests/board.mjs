@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+
+// Use an installed Chromium browser and its local debugging socket. No server or packages required.
+const executable = process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const profile = await mkdtemp(path.join(tmpdir(), 'grifmaps-test-'));
+const browser = spawn(executable, ['--headless=new', '--disable-gpu', '--disable-background-networking',
+  '--disable-extensions', '--no-first-run', '--disable-sync', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+  '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore','ignore','inherit'] });
+const closed = once(browser, 'exit');
+const pending = new Map();
+let serial = 0, sessionId;
+const errors = [];
+let socket;
+async function connect() {
+  for (let attempt=0; attempt<120; attempt++) {
+    let endpoint;
+    try { endpoint = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8'); }
+    catch { await new Promise(r=>setTimeout(r,100)); continue; }
+    const [port, route] = endpoint.trim().split(/\r?\n/);
+    socket = new WebSocket('ws://127.0.0.1:' + port + route);
+    await once(socket, 'open');
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(event.data);
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+      if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description);
+    });
+    return;
+  }
+  throw new Error('Browser did not expose its local test endpoint');
+}
+async function send(method, params = {}, session = sessionId) {
+  const id = ++serial;
+  const result = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out: ' + method)), 12000);
+    pending.set(id, msg => {
+      clearTimeout(timer);
+      if (msg.error) reject(new Error(msg.error.message));
+      else resolve(msg.result);
+    });
+  });
+  socket.send(JSON.stringify({id, method, params, sessionId:session}));
+  return result;
+}
+async function evaluate(expression) {
+  const reply = await send('Runtime.evaluate', {expression, returnByValue:true, awaitPromise:true});
+  assert.ok(!reply.exceptionDetails, reply.exceptionDetails?.exception?.description);
+  return reply.result.value;
+}
+function mouse(type, x, y, button='none', buttons=0) {
+  return send('Input.dispatchMouseEvent',{type,x,y,button,buttons,clickCount:type==='mouseMoved'?0:1});
+}
+async function center(i) {
+  return evaluate('(()=>{const r=markers['+i+'].getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
+}
+async function click(i, button='left') {
+  const [x,y] = await center(i);
+  await mouse('mousePressed',x,y,button,button==='middle'?4:1);
+  await mouse('mouseReleased',x,y,button);
+}
+async function key(key, modifiers=0) {
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key,modifiers});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key,modifiers});
+}
+try {
+  await connect();
+  const {targetInfos} = await send('Target.getTargets');
+  ({sessionId} = await send('Target.attachToTarget',{targetId:targetInfos.find(t=>t.type==='page').targetId,flatten:true}));
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1360,height:900,deviceScaleFactor:1,mobile:false});
+  await send('Page.navigate',{url:process.env.BOARD_TEST_URL || new URL('../index.html', import.meta.url).href});
+  for (let i=0;i<100 && !(await evaluate('document.readyState==="complete" && !!document.querySelector("#themeGrid button")'));i++)
+    await new Promise(r=>setTimeout(r,50));
+  assert.equal(await evaluate('markers.length'),8);
+  for (let i=0;i<8;i++) {
+    const original = await evaluate('getMarkerState(markers['+i+'])');
+    assert.equal(original.thrust,true);
+    await click(i);
+    await key('t');
+    await click(i,'middle');
+    const state = await evaluate('getMarkerState(markers['+i+'])');
+    assert.deepEqual(state,{...original,thrust:false,highlight:true});
+    assert.equal(await evaluate('getComputedStyle(markers['+i+'].querySelector(".bolt")).display'),'none');
+    await click(i,'middle');
+    await evaluate('thrustControl.click()');
+    assert.deepEqual(await evaluate('getMarkerState(markers['+i+'])'),original);
+    assert.equal(await evaluate('markers.filter(m=>m.dataset.thrust==="true").length'),8);
+  }
+  async function doubleClickPlayer(index) {
+    const [x,y] = await center(index);
+    for (const clickCount of [1,2]) {
+      for (const type of ['mousePressed','mouseReleased']) {
+        await send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mousePressed'?1:0,clickCount});
+      }
+    }
+    assert.equal(await evaluate('renameDialog.open && document.activeElement === nameField'),true);
+  }
+  for (let i=0;i<8;i++) {
+    for (const role of ['Tank','Runner']) {
+      const state = await evaluate('getMarkerState(markers['+i+'])');
+      const name = role+' '+(i+1);
+      await doubleClickPlayer(i);
+      await send('Input.insertText',{text:name});
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      assert.equal(await evaluate('renameDialog.open'),false);
+      await doubleClickPlayer(i);
+      await send('Input.insertText',{text:'Discard me'});
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      assert.equal(await evaluate('renameDialog.open'),false);
+      assert.deepEqual(await evaluate('getMarkerState(markers['+i+'])'),{...state,label:name});
+      await click(i,'middle');
+    }
+  }
+  async function checkSigma() {
+    const result = await evaluate(`(async () => {
+      backgroundSelect.value = "infinite-sigma";
+      backgroundSelect.dispatchEvent(new Event("change"));
+      await sigmaArt.decode();
+      const matrix = new DOMMatrix(getComputedStyle(sigmaArt).transform);
+      const rect = field.getBoundingClientRect();
+      const plates = [[299,494],[1584,492]];
+      const offsets = plates.map(([x,y],i) => {
+        const p = new DOMPoint(x,y).matrixTransform(matrix);
+        const goal = goalTargets[i ? "blue" : "red"].getBoundingClientRect();
+        return Math.hypot(rect.left + field.clientLeft + p.x - goal.left - goal.width/2,
+                          rect.top + field.clientTop + p.y - goal.top - goal.height/2);
+      });
+      // Compare a clear patch of the exported stadium against the same source pixels,
+      // independently mapping them from the two gameplay goal centers.
+      const snapshot = await renderSnapshot();
+      const encoded = snapshot.toDataURL("image/png");
+      const png = new Image();
+      png.src = encoded;
+      await png.decode();
+      const reference = document.createElement("canvas");
+      reference.width = sigmaArt.naturalWidth;
+      reference.height = sigmaArt.naturalHeight;
+      const ctx = reference.getContext("2d");
+      ctx.drawImage(sigmaArt,0,0);
+      const srcX = 1171, srcY = 557;
+      const source = ctx.getImageData(srcX,srcY,1,1).data;
+      const [red,blue] = [goalTargets.red,goalTargets.blue].map(el => ({
+        x:Number(el.dataset.x)*snapshot.width/100, y:Number(el.dataset.y)*snapshot.height/100
+      }));
+      const scale = Math.hypot(blue.x-red.x,blue.y-red.y)/Math.hypot(1285,-2);
+      const theta = Math.atan2(blue.y-red.y,blue.x-red.x)-Math.atan2(-2,1285);
+      const u=(srcX-299)*scale,v=(srcY-494)*scale;
+      const x=Math.round(red.x+u*Math.cos(theta)-v*Math.sin(theta));
+      const y=Math.round(red.y+u*Math.sin(theta)+v*Math.cos(theta));
+      const output=snapshot.getContext("2d").getImageData(x,y,1,1).data;
+      return {offsets, png:png.width===snapshot.width, error:Math.max(...[0,1,2].map(i=>Math.abs(output[i]-source[i])))};
+    })()`);
+    assert.ok(result.offsets.every(d=>d<1),JSON.stringify(result));
+    assert.ok(result.png && result.error<12,JSON.stringify(result));
+  }
+  await checkSigma();
+  await evaluate('backgroundSelect.value="grid";applyBackgroundPreset("grid")');
+  await click(0,'middle');
+  const themes = await evaluate('themeOptions.map(t=>t.value)');
+  for (const theme of themes) {
+    await evaluate('themeGrid.querySelector(\'[data-theme="'+theme+'"]\').click()');
+    assert.equal(await evaluate('document.body.dataset.theme'),theme);
+    assert.ok(await evaluate('(()=>{const b=markers[0].querySelector(".bolt");return b.offsetWidth>=20 && getComputedStyle(b).backgroundColor==="rgb(255, 220, 71)" && b.querySelector("svg").getBoundingClientRect().width>=14})()'));
+    assert.equal(await evaluate('getComputedStyle(markers[0].querySelector(".bolt")).display'),'flex');
+    assert.equal(await evaluate('getComputedStyle(markers[0].querySelector(".piece")).transform !== "none"'),true);
+  }
+  await evaluate('selectPlayer(markers[1]);thrustControl.click();selectPlayer(markers[0])');
+  await evaluate('setTheme("light"); savePositionButton.click(); roleControl.click(); thrustControl.click(); savedList.firstChild.click()');
+  assert.equal(await evaluate('getMarkerState(markers[0]).highlight && getMarkerState(markers[0]).thrust'),true);
+  await evaluate('savedPositions.push({name:"Legacy",markers:[{x:33,y:40}]});renderSavedPositions();savedList.lastChild.click()');
+  assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
+  await key('z',2);
+  assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
+  await key('z',10);
+  assert.equal(await evaluate('markers[0].dataset.x'),'33.00');
+  await key('z',2); await key('y',2);
+  assert.equal(await evaluate('markers[0].dataset.x'),'33.00');
+  const [x,y]=await center(0);
+  await mouse('mousePressed',x,y,'left',1); await mouse('mouseMoved',x+30,y+30,'left',1); await mouse('mouseReleased',x+30,y+30,'left');
+  assert.notEqual(await evaluate('markers[0].dataset.x'),'33.00');
+  const [a,b]=await center(0);
+  await mouse('mousePressed',a+10,b,'right',2); await mouse('mouseMoved',a,b+12,'right',2); await mouse('mouseReleased',a,b+12,'right');
+  assert.notEqual(await evaluate('markers[0].dataset.rotation'),'0');
+  await key('d');
+  const blank = await evaluate('canvas.toDataURL()');
+  await mouse('mousePressed',a,b,'left',1);await mouse('mouseMoved',a+45,b+30,'left',1);await mouse('mouseReleased',a+45,b+30,'left');
+  assert.notEqual(await evaluate('canvas.toDataURL()'),blank);
+  const drawing = await evaluate('canvas.toDataURL()');
+  await key('c'); assert.equal(await evaluate('canvas.toDataURL()'),blank);
+  await key('z',2); assert.equal(await evaluate('canvas.toDataURL()'),drawing);
+  await key('y',2); assert.equal(await evaluate('canvas.toDataURL()'),blank);
+  await click(0,'middle'); assert.equal(await evaluate('canvas.toDataURL()'),blank);
+  await key('a');
+  await mouse('mousePressed',a,b,'left',1);await mouse('mouseMoved',a+60,b+45,'left',1);await mouse('mouseReleased',a+60,b+45,'left');
+  assert.equal(await evaluate('markerPlayArrows.size'),1);
+  await key('m'); assert.equal(await evaluate('mode'),'move');
+  await evaluate('togglePieceShapeButton.click()');
+  assert.ok(await evaluate('renderSnapshot().then(c=>c.toDataURL().length>1000)'));
+  await evaluate('saveNameInput.focus()');await key('t');
+  assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
+  await evaluate('saveNameInput.blur();togglePieceShapeButton.click();document.querySelector("#shortcuts").open=true');
+  assert.equal(await evaluate('reference.querySelectorAll("kbd").length'),13);
+  await evaluate('document.querySelector("#shortcuts").open=false');
+  if (process.env.BOARD_SCREENSHOT) {
+    const {data} = await send('Page.captureScreenshot');
+    await writeFile(process.env.BOARD_SCREENSHOT, Buffer.from(data,'base64'));
+  }
+  for (const width of [390,768,1024,1440]) {
+    await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+    await checkSigma();
+    await evaluate('toggleCourtOrientationButton.click()');
+    await checkSigma();
+    await evaluate('toggleCourtOrientationButton.click()');
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'overflow at '+width);
+  }
+  await evaluate('arrowSpeedControl.value="10";runPlayArrowsButton.click()');
+  assert.equal(await evaluate('isRunningPlayArrows'),true);
+  for (let i=0;i<150 && await evaluate('isRunningPlayArrows');i++) await new Promise(r=>setTimeout(r,50));
+  assert.equal(await evaluate('isRunningPlayArrows'),false);
+  await evaluate('toggleCourtOrientationButton.click()');
+  assert.equal(await evaluate('field.classList.contains("vertical-court")'),true);
+  await evaluate('toggleCourtOrientationButton.click();spawnToggle.click()');
+  assert.equal(await evaluate('getComputedStyle(field.querySelector(".spawn-point")).display'),'block');
+  await send('Page.reload');
+  for (let i=0;i<100 && !(await evaluate('document.readyState==="complete" && document.querySelector("#savedList button")!==null'));i++)
+    await new Promise(r=>setTimeout(r,50));
+  assert.equal(await evaluate('savedPositions[0].markers[0].thrust'),true);
+  await evaluate('savedList.firstChild.click()');
+  assert.equal(await evaluate('getMarkerState(markers[0]).highlight && getMarkerState(markers[0]).thrust'),true);
+  assert.equal(await evaluate('getMarkerState(markers[1]).thrust'),false);
+  assert.deepEqual(await evaluate('markers.map(m=>m.dataset.label)'),Array.from({length:8},(_,i)=>'Runner '+(i+1)));
+  await evaluate('resetDotsButton.click()');
+  assert.equal(await evaluate('markers.every(m=>m.dataset.thrust==="true")'),true);
+  await key('z',2);
+  assert.equal(await evaluate('markers[1].dataset.thrust'),'false');
+  await evaluate('backgroundSelect.value="infinite-sigma";applyBackgroundPreset("infinite-sigma");setTheme("dark")');
+  await checkSigma();
+  if (process.env.SIGMA_PREVIEW) {
+    const clip = await evaluate('(()=>{const {x,y,width,height}=field.getBoundingClientRect();return {x:x+scrollX,y:y+scrollY,width,height,scale:1}})()');
+    const {data}=await send('Page.captureScreenshot',{clip});
+    await writeFile(process.env.SIGMA_PREVIEW,Buffer.from(data,'base64'));
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export and responsive layout.');
+} finally {
+  socket?.close(); browser.kill(); await closed;
+  await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}
