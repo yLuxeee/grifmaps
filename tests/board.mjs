@@ -79,6 +79,15 @@ async function openBoard() {
   for (let i=0;i<100 && !(await evaluate('document.readyState==="complete" && !!document.querySelector("#themeGrid button")'));i++)
     await new Promise(r=>setTimeout(r,50));
 }
+  async function reload() {
+    await evaluate('window.beforeReload=true');
+    await send('Page.reload');
+    for(let i=0;i<150;i++){
+      if(await evaluate('!window.beforeReload && typeof sessionReady!=="undefined" && sessionReady')) return;
+      await new Promise(r=>setTimeout(r,30));
+    }
+    throw new Error('Session did not finish restoring');
+  }
 try {
   await openBoard();
   assert.equal(await evaluate('markers.length'),8);
@@ -175,6 +184,8 @@ try {
   await evaluate('backgroundSelect.value="grid";applyBackgroundPreset("grid")');
   await click(0,'middle');
   const themes = await evaluate('themeOptions.map(t=>t.value)');
+  assert.equal(new Set(themes).size,47);
+  assert.ok(themes.includes('christmas'));
   for (const theme of themes) {
     await evaluate('themeGrid.querySelector(\'[data-theme="'+theme+'"]\').click()');
     assert.equal(await evaluate('document.body.dataset.theme'),theme);
@@ -182,17 +193,83 @@ try {
     assert.equal(await evaluate('getComputedStyle(markers[0].querySelector(".bolt")).display'),'flex');
     assert.equal(await evaluate('getComputedStyle(markers[0].querySelector(".piece")).transform !== "none"'),true);
   }
-  await evaluate('selectPlayer(markers[1]);thrustControl.click();selectPlayer(markers[0])');
-  await evaluate('setTheme("light"); savePositionButton.click(); roleControl.click(); thrustControl.click(); savedList.firstChild.click()');
-  assert.equal(await evaluate('getMarkerState(markers[0]).highlight && getMarkerState(markers[0]).thrust'),true);
-  await evaluate('savedPositions.push({name:"Legacy",markers:[{x:33,y:40}]});renderSavedPositions();savedList.lastChild.click()');
-  assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
+  const rosterPresets = [
+    ['silent-theory', ['Ace','Viper','Chem','Fancy']],
+    ['its-raw', ['Shrek','KD','Deek','Cos']],
+    ['menz-fan-club', ['Angel','Reign','Scullen','Novice']],
+  ];
+  const boardPlayers = () => evaluate('markers.map(getMarkerState)');
+  const loadPosition = index => evaluate('savedList.children['+index+'].firstElementChild.click()');
+  const pressRoster = key => evaluate('document.querySelector("[data-red-roster="+'+JSON.stringify(key)+'+"]").click()');
+  await evaluate('setTheme("light");selectPlayer(markers[1]);thrustControl.click();savePositionButton.click()');
+  const originalPlayers = await boardPlayers();
+  const coordinates = originalPlayers.map(({x,y}) => ({x,y}));
+  assert.deepEqual(await evaluate('savedPositions[0].markers'),coordinates);
+
+  await evaluate('positionMarker(markers[0],54,59)');
+  const rosterStartingPlayers = await boardPlayers();
+  const originalStorage = await evaluate('localStorage.getItem(formationKey)');
+  for (const [key,names] of rosterPresets) {
+    await pressRoster(key);
+    const expected = rosterStartingPlayers.map((player,i) => i<4 ? {...player,label:names[i]} : player);
+    assert.deepEqual(await boardPlayers(),expected);
+    assert.equal(await evaluate('localStorage.getItem(formationKey)'),originalStorage);
+  }
+  for (const [index,name] of [[0,'Captain'],[4,'Blue Captain']]) {
+    await doubleClickPlayer(index);
+    await send('Input.insertText',{text:name});
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  }
+  const currentPlayers = await boardPlayers();
+  assert.equal(currentPlayers[0].label,'Captain');
+  assert.equal(currentPlayers[4].label,'Blue Captain');
+  await loadPosition(0);
+  assert.deepEqual(await boardPlayers(),currentPlayers.map((player,i) => ({...player,...coordinates[i]})));
+
+  // Load a saved entry from the previous format after a reload.
+  const legacy = {
+    name:'Legacy', vertical:false,
+    markers:originalPlayers.map((player,i) => ({...player,x:i===0 ? 33 : player.x,y:i===0 ? 40 : player.y,label:'Old '+i,thrust:true}))
+  };
+  await evaluate('localStorage.setItem(formationKey,JSON.stringify([...savedPositions,'+JSON.stringify(legacy)+']))');
+  await reload();
+  await loadPosition(1);
+  assert.equal(await evaluate('markers[0].dataset.x'),'33.00');
+  assert.deepEqual((await boardPlayers()).map(({x,y,...player})=>player),currentPlayers.map(({x,y,...player})=>player));
   await key('z',2);
-  assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
+  assert.equal(await evaluate('markers[0].dataset.x'),coordinates[0].x.toFixed(2));
   await key('z',10);
   assert.equal(await evaluate('markers[0].dataset.x'),'33.00');
   await key('z',2); await key('y',2);
   assert.equal(await evaluate('markers[0].dataset.x'),'33.00');
+  await evaluate('saveNameInput.value="Delete me";savePositionButton.click();positionMarker(markers[0],40,40)');
+  const beforeDelete = await boardPlayers();
+  await send('Page.enable');
+  for (const accept of [false,true]) {
+    const dialog = new Promise(resolve => {
+      const onDialog = event => {
+        if (JSON.parse(event.data).method !== 'Page.javascriptDialogOpening') return;
+        socket.removeEventListener('message',onDialog);
+        resolve();
+      };
+      socket.addEventListener('message',onDialog);
+    });
+    const clickDelete = evaluate('savedList.children[2].querySelector(".delete-position").click()');
+    await Promise.race([dialog,clickDelete.then(() => { throw new Error('Delete did not prompt for confirmation'); })]);
+    await send('Page.handleJavaScriptDialog',{accept});
+    await clickDelete;
+    assert.deepEqual(await boardPlayers(),beforeDelete);
+    assert.equal(await evaluate('savedList.children.length'),accept ? 2 : 3);
+  }
+  await evaluate('themeGrid.querySelector(".theme-grid button[data-theme=christmas]").click()');
+  assert.equal(await evaluate('getComputedStyle(backgroundSelect).colorScheme'),'dark');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".saved-panel")).backgroundColor'),'rgb(16, 44, 34)');
+  assert.deepEqual((await boardPlayers()).map(player=>player.color),originalPlayers.map(player=>player.color));
+  await reload();
+  assert.equal(await evaluate('document.body.dataset.theme'),'christmas');
+  assert.deepEqual(await evaluate('savedPositions.map(p=>p.name)'),['Position 1','Legacy']);
+  assert.deepEqual(await boardPlayers(),beforeDelete);
   const [x,y]=await center(0);
   await mouse('mousePressed',x,y,'left',1); await mouse('mouseMoved',x+30,y+30,'left',1); await mouse('mouseReleased',x+30,y+30,'left');
   assert.notEqual(await evaluate('markers[0].dataset.x'),'33.00');
@@ -230,6 +307,13 @@ try {
     await checkSigma();
     await evaluate('toggleCourtOrientationButton.click()');
     assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'overflow at '+width);
+    assert.ok(await evaluate(`[...document.querySelectorAll(".roster-presets,.saved-position")].every(group=> {
+      const bounds=group.getBoundingClientRect();
+      return [...group.children].every(button=>{
+        const rect=button.getBoundingClientRect();
+        return rect.width>0 && rect.left>=bounds.left-1 && rect.right<=bounds.right+1;
+      });
+    })`),'roster or saved position controls overflow at '+width);
   }
   await evaluate('arrowSpeedControl.value="10";runPlayArrowsButton.click()');
   assert.equal(await evaluate('isRunningPlayArrows'),true);
@@ -239,14 +323,12 @@ try {
   assert.equal(await evaluate('field.classList.contains("vertical-court")'),true);
   await evaluate('toggleCourtOrientationButton.click();spawnToggle.click()');
   assert.equal(await evaluate('getComputedStyle(field.querySelector(".spawn-point")).display'),'block');
-  await send('Page.reload');
-  for (let i=0;i<100 && !(await evaluate('document.readyState==="complete" && document.querySelector("#savedList button")!==null'));i++)
-    await new Promise(r=>setTimeout(r,50));
-  assert.equal(await evaluate('savedPositions[0].markers[0].thrust'),true);
-  await evaluate('savedList.firstChild.click()');
-  assert.equal(await evaluate('getMarkerState(markers[0]).highlight && getMarkerState(markers[0]).thrust'),true);
-  assert.equal(await evaluate('getMarkerState(markers[1]).thrust'),false);
-  assert.deepEqual(await evaluate('markers.map(m=>m.dataset.label)'),Array.from({length:8},(_,i)=>'Runner '+(i+1)));
+  await reload();
+  assert.deepEqual(await evaluate('savedPositions[0].markers'),coordinates);
+  const beforeReloadingPosition = await boardPlayers();
+  await loadPosition(0);
+  assert.deepEqual(await boardPlayers(),beforeReloadingPosition.map((player,i) => ({...player,...coordinates[i]})));
+  assert.deepEqual((await boardPlayers()).map(player=>player.label),currentPlayers.map(player=>player.label));
   await evaluate('resetDotsButton.click()');
   assert.equal(await evaluate('markers.every(m=>m.dataset.thrust==="true")'),true);
   await key('z',2);
@@ -273,15 +355,6 @@ try {
   const snapshot = () => evaluate(`(()=>{const {drawing,...board}=getCurrentState();return {board, drawing: drawing?.toDataURL(), theme:document.body.dataset.theme, arena:backgroundSelect.value, mode, selected:markers.indexOf(selectedPlayer),brush:colorPicker.value,size:dotSizeControl.value,weight:brushSizeControl.value,speed:arrowSpeedControl.value,spawn:spawnToggle.checked}})()`);
   const expected = await snapshot();
   assert.ok(expected.drawing && expected.board.playArrows.length);
-  async function reload() {
-    await evaluate('window.beforeReload=true');
-    await send('Page.reload');
-    for(let i=0;i<150;i++){
-      if(await evaluate('!window.beforeReload && typeof sessionReady!=="undefined" && sessionReady')) return;
-      await new Promise(r=>setTimeout(r,30));
-    }
-    throw new Error('Session did not finish restoring');
-  }
   await reload();
   assert.deepEqual(await snapshot(),expected);
   assert.equal(await evaluate('localStorage.getItem(formationKey)'),named);
@@ -296,6 +369,7 @@ try {
   await openBoard();
   for(let i=0;i<150 && !await evaluate('sessionReady');i++) await new Promise(r=>setTimeout(r,30));
   assert.deepEqual(await snapshot(),lastEdit);
+  assert.deepEqual(await evaluate('savedPositions.map(p=>p.name)'),['Position 1','Legacy']);
   await evaluate('resetDotsButton.click()');
   await reload();
   assert.equal(await evaluate('markers.every(m=>m.dataset.thrust==="true") && markerPlayArrows.size===0'),true);

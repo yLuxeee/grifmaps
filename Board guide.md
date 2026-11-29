@@ -6,7 +6,9 @@ Open `index.html` directly for the tactics board. The Next.js root route serves 
 
 Choose **Move**, click a player, and use the player inspector to change their role or thrust. A circle denotes a Tank, a diamond denotes a Runner, and a yellow lightning badge denotes thrust. Every player starts with thrust enabled. Arrow pieces use a small diamond on the arrow for a Runner. The dashed selection outline follows the selected player. Team colors and labels remain configurable in **Arena settings → Team roster**.
 
-**Save Position** stores the players’ coordinates, roles, thrust, names, colors, visibility, facing, and court orientation in this browser. Saved positions appear in the right panel. Drawings and live routes remain independent of named formations. When browser storage is unavailable, saves last for the session. Older coordinate-only formations load with thrust enabled.
+**Save Position** stores player coordinates and court orientation in this browser. Loading a position preserves the current player names and attributes, including when the entry was saved with an earlier version. Use the trash icon beside a position to delete that entry.
+
+**Red roster** in the player inspector applies the Silent Theory, Its Raw, or MenZ Fan Club lineup. The new names autosave with the current board, and you can still rename each player manually.
 
 Double-click a player to open the name editor. Enter saves and Escape cancels. Reset Dots enables thrust for all eight players. Infinite Sigma aligns the centers of its two painted goal plates with the gameplay goal markers. The stadium scales uniformly and turns with the court. The horizontal Sigma court expands vertically to show both sidelines.
 
@@ -35,7 +37,7 @@ Use Command in place of Ctrl on macOS. Shortcuts yield to text fields and other 
 
 ## Themes
 
-All 46 themes use their own palette for the arena frame, toolbar, inspector, settings, formation library, and shortcut reference. Active controls use the theme’s foreground with a contrasting label. Marker colors remain player-configurable in every theme, and role and thrust have shape cues. RGB and Cafe were defined in the supplied stylesheet and are now available in the picker. Light uses a cooler blue-gray court. GrifballHub and Earthsong use brighter text on their dark panels.
+All 47 themes use their own palette for the arena frame, toolbar, inspector, settings, formation library, and shortcut reference. Active controls use the theme’s foreground with a contrasting label. Marker colors remain player-configurable in every theme, and role and thrust have shape cues. RGB and Cafe were defined in the supplied stylesheet and are now available in the picker. Light uses a cooler blue-gray court. GrifballHub and Earthsong use brighter text on their dark panels.
 
 | Theme | Panel surface (RGB) | Panel text | Arena fill |
 |---|---|---|---|
@@ -84,6 +86,7 @@ All 46 themes use their own palette for the arena frame, toolbar, inspector, set
 | GrifballHub | `#060e1e` | `#bddcff` | `#040c1c` |
 | War | `#351b44` | `#fee2e2` | `#111827` |
 | Rainbow Trail | `#0f172a` | `#f8fafc` | `#0f172a` |
+| Christmas | `#102c22` | `#fff9ed` | `#203b32` |
 | Dark | `#0f172a` | `#e2e8f0` | `#1f2937` |
 
 ## Verification

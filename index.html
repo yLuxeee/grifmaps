@@ -35,6 +35,21 @@
         color: var(--toolbar-text);
       }
 
+      body[data-theme="christmas"] {
+        color-scheme: dark;
+        --app-bg: radial-gradient(ellipse at top, #1b4533, #091b16 74%);
+        --toolbar-bg: #153d2d;
+        --toolbar-text: #fff9ed;
+        --panel-bg: #102c22;
+        --panel-border: #59755f;
+        --hint-bg: #214536;
+        --field-border: #9d8653;
+        --field-bg: #203b32;
+        --goal-outline: #fff9ed;
+        --festive-red: #952c38;
+        --festive-gold: #f6d68a;
+      }
+
       body[data-theme="dark"] {
         --app-bg: radial-gradient(circle at top left, #0f172a, #1e293b);
         --toolbar-bg: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.9));
@@ -1772,6 +1787,26 @@ body[data-theme="grifballhub"]::after{
       button[data-mode="move"]::before {content:"✥"}button[data-mode="draw"]::before {content:"✎"}button[data-mode="arrows"]::before {content:"↗"}
       .theme-grid button.active {outline:2px solid var(--toolbar-text);outline-offset:-3px}
       .rail .saved-list {max-height:160px;overflow:auto}
+      .saved-position {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+      .saved-position button:first-child {min-width:0;overflow-wrap:anywhere}
+      .saved-position .delete-position {display:grid;place-items:center;width:32px;padding:0}
+      .delete-position svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6}
+      .saved-position button:focus-visible {outline-offset:-3px}
+      .roster-presets {display:flex;flex-wrap:wrap;gap:4px}
+      .roster-presets-label {display:block;font-size:11px;font-weight:600;margin:9px 0 4px}
+      .rail .roster-presets button {width:auto;padding:5px;font-size:11px;white-space:nowrap}
+      body[data-theme="christmas"] :is(.mast,.court-head,.settings-header) {border-bottom:1px solid var(--festive-gold)}
+      body[data-theme="christmas"] :is(.toolbar button[data-mode].active,#runPlayArrows) {
+        background:var(--festive-red);color:var(--toolbar-text);border-color:var(--festive-gold)
+      }
+      body[data-theme="christmas"] :is(.rail button[aria-pressed=true],.crest) {
+        background:var(--festive-gold);color:#18291f
+      }
+      body[data-theme="christmas"] :is(select,input[type="text"],#playerName,#renamePlayer button) {
+        background:var(--hint-bg);color:var(--toolbar-text);border:1px solid var(--panel-border)
+      }
+      body[data-theme="christmas"] :is(input[type="range"],input[type="checkbox"]) {accent-color:var(--festive-gold)}
+      body[data-theme="christmas"] .delete-position:hover {background:var(--festive-red)}
       .field .marker .bolt {transform:rotate(calc(var(--rotation,0deg)*-1))}
       @media(max-width:540px){.field .marker,.field.arrow-piece-style .marker {width:calc(var(--dot-size)*.74);height:calc(var(--dot-size)*.74)}}
       .connector-layer line {vector-effect:non-scaling-stroke;stroke-width:2;stroke-dasharray:6 4}
@@ -1822,6 +1857,12 @@ body[data-theme="grifballhub"]::after{
           <section class="inspector card"><small>PLAYER INSPECTOR</small><h2 id="playerTitle">Select a player</h2>
             <div class="prop-row"><button id="roleControl" disabled>Role</button><button id="thrustControl" disabled>ϟ Thrust</button></div>
             <div class="legend"><span>● Tank</span><span>◆ Runner</span><span>ϟ Thrust on</span></div>
+            <span class="roster-presets-label" id="redRosterLabel">Red roster</span>
+            <div class="roster-presets" aria-labelledby="redRosterLabel" role="group">
+              <button type="button" data-red-roster="silent-theory">Silent Theory</button>
+              <button type="button" data-red-roster="its-raw">Its Raw</button>
+              <button type="button" data-red-roster="menz-fan-club">MenZ Fan Club</button>
+            </div>
           </section>
           <aside class="settings-panel is-popup" aria-label="Marker settings">
             <button type="button" class="settings-toggle" id="settingsToggle" aria-expanded="true">
@@ -3359,30 +3400,71 @@ body[data-theme="grifballhub"]::after{
         });
       }
 
+      const redRosters = {
+        "silent-theory": ["Ace", "Viper", "Chem", "Fancy"],
+        "its-raw": ["Shrek", "KD", "Deek", "Cos"],
+        "menz-fan-club": ["Angel", "Reign", "Scullen", "Novice"],
+      };
+      const redPlayers = markers.filter(marker => marker.classList.contains("red"));
+      document.querySelectorAll("[data-red-roster]").forEach(button => {
+        button.addEventListener("click", () => {
+          const names = redRosters[button.dataset.redRoster];
+          if (redPlayers.every((marker, i) => marker.dataset.label === names[i])) return;
+          pushHistory(getCurrentState());
+          redPlayers.forEach((marker, i) => {
+            marker.dataset.label = names[i];
+            syncMarkerVisual(marker);
+          });
+          buildMarkerSettings();
+        });
+      });
+
+      const saveStatus = document.getElementById("saveStatus");
+
       function renderSavedPositions() {
         if (!savedList) return;
         savedList.innerHTML = "";
 
         savedPositions.forEach((position, index) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.textContent = position.name;
-          button.addEventListener("click", () => {
+          const row = document.createElement("div");
+          row.className = "saved-position";
+          row.setAttribute("role", "listitem");
+
+          const loadButton = document.createElement("button");
+          loadButton.type = "button";
+          loadButton.textContent = position.name;
+          loadButton.addEventListener("click", () => {
             pushHistory(getCurrentState());
-            if (typeof position.vertical === "boolean" && position.vertical !== isVerticalCourt) applyCourtOrientation(position.vertical, false);
-            position.markers.forEach((state, i) => {
-              if ("highlight" in state) applyMarkerState(markers[i], state);
-              else {
-                positionMarker(markers[i], state.x, state.y);
-                markers[i].dataset.thrust = String(state.thrust !== false);
-                syncMarkerVisual(markers[i]);
-              }
-            });
-            buildMarkerSettings();
+            if (typeof position.vertical === "boolean" && position.vertical !== isVerticalCourt) {
+              applyCourtOrientation(position.vertical, false);
+            }
+            position.markers.forEach(({ x, y }, i) => positionMarker(markers[i], x, y));
           });
 
-          button.dataset.index = String(index);
-          savedList.appendChild(button);
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "delete-position";
+          deleteButton.setAttribute("aria-label", `Delete saved position ${position.name}`);
+          deleteButton.title = "Delete saved position";
+          deleteButton.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3h4v2.5M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5.5m3-5.5v5.5"/></svg>';
+          deleteButton.addEventListener("click", () => {
+            if (!window.confirm(`Delete saved position “${position.name}”?`)) return;
+            const remaining = savedPositions.filter((_, i) => i !== index);
+            try {
+              localStorage.setItem(formationKey, JSON.stringify(remaining));
+            } catch {
+              saveStatus.textContent = "Could not delete the saved position.";
+              return;
+            }
+            savedPositions.splice(index, 1);
+            renderSavedPositions();
+            saveStatus.textContent = "Position deleted";
+            const nextRow = savedList.children[index] || savedList.lastElementChild;
+            (nextRow?.querySelector(".delete-position") || savePositionButton).focus();
+          });
+
+          row.append(loadButton, deleteButton);
+          savedList.appendChild(row);
         });
       }
 
@@ -3391,14 +3473,17 @@ body[data-theme="grifballhub"]::after{
         const name = saveNameInput?.value.trim() || fallbackName;
         savedPositions.push({
           name,
-          markers: markers.map(getMarkerState),
+          markers: markers.map(marker => ({
+            x: Number(marker.dataset.x),
+            y: Number(marker.dataset.y),
+          })),
           vertical: isVerticalCourt,
         });
         try {
           localStorage.setItem(formationKey, JSON.stringify(savedPositions));
-          document.getElementById("saveStatus").textContent = "Saved on this device";
+          saveStatus.textContent = "Saved on this device";
         } catch {
-          document.getElementById("saveStatus").textContent = "Saved for this session";
+          saveStatus.textContent = "Saved for this session";
         }
         if (saveNameInput) saveNameInput.value = "";
         renderSavedPositions();
@@ -4093,6 +4178,7 @@ body[data-theme="grifballhub"]::after{
         { value: "war", label: "War", swatch: "#702A4F", text: "#fee2e2" },
         { value: "rainbow-trail", label: "Rainbow Trail", swatch: "#0f172a", text: "#f8fafc" },
         { value: "dark", label: "Dark", swatch: "#0f172a", text: "#e2e8f0" },
+        { value: "christmas", label: "Christmas", swatch: "#153d2d", text: "#fff9ed" },
         
         
       ];
