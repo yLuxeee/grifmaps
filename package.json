@@ -9,5 +9,8 @@
     "next": "latest",
     "react": "latest",
     "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
   }
 }
