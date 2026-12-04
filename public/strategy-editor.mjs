@@ -1,4 +1,5 @@
-import {FPS,LIMIT,EASES,EVENTS,clip,makeStrategy,setKey,sampleFrame,routeKeys,exampleNames,exampleStrategy} from "./strategy-model.mjs";
+import {FPS,LIMIT,EASES,EVENTS,clip,makeStrategy,setKey,sampleFrame,routeKeys,exampleNames,exampleStrategy,captionFor,sameThrust} from "./strategy-model.mjs";
+import {gifMenu,installGifExport} from "./strategy-gif.mjs";
 
 const STORAGE = "grifmaps.playbook.v1";
 const categories = ["Offensive","Defensive","Neutral","Custom"];
@@ -28,9 +29,12 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       <div class="strategy-toolbar">
         ${button("move","Move")}${button("draw","Draw")}${button("route","Draw route")}${button("clear","Clear drawing")}
         ${button("export","Download PNG")}
+        <button type="button" data-action="gifSettings" aria-expanded="false" aria-controls="strategyGif">Export GIF</button>
         <label>Background <select id="strategyArena">${options(arenas)}</select></label>
+        <label>Player size <input type="number" id="strategyPlayerSize" min="28" max="90" step="1"></label>
         ${button("orient","Vertical court")}
       </div>
+      ${gifMenu}
       <div id="strategyCaption" aria-live="off"></div>
       <iframe title="Strategy editing court" src="/?strategy-court=1"></iframe>
       <details class="strategy-card" open>
@@ -63,6 +67,12 @@ export function openStrategyEditor(dialog, ordinary, theme) {
           ${button("clearTrack","Clear player track")}${button("undo","Undo")}${button("redo","Redo")}
         </div>
         <div class="strategy-toolbar">
+          ${button("thrust","Add thrust event","Toggle selected player's thrust event at the playhead")}
+          <label><input type="checkbox" id="strategyStartingThrust"> Starting thrust badge</label>
+          <output id="strategyEventSelection"></output>
+          ${button("deleteEvent","Delete selected event")}
+        </div>
+        <div class="strategy-toolbar">
           <label><input type="checkbox" id="strategyPrevGhost"> Previous ghost</label>
           <label><input type="checkbox" id="strategyNextGhost"> Next ghost</label>
           <label><input type="checkbox" id="strategyPaths"> All paths</label>
@@ -72,7 +82,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
           <label>Route duration (s) <input type="number" id="strategyRouteTime" value="2" min=".1" max="60" step=".1"></label>
           ${button("convert","Convert selected route")}
         </div>
-        <small>Space plays or pauses · ←/→ steps one frame · Shift + ←/→ jumps keys · K adds a key</small>
+        <small>Space plays or pauses · ←/→ steps one frame · Shift + ←/→ jumps keys · K adds a key · T toggles a thrust event</small>
       </details>
       <div class="strategy-two-columns">
         <details class="strategy-card">
@@ -128,6 +138,8 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       Number.isInteger(value.frames) && value.frames >= FPS && value.frames <= LIMIT);
   } catch { status("The saved playbook could not be read."); }
 
+  const gif = installGifExport(dialog,{getBoard:()=>board,getStrategy:()=>current,pause});
+
   function persist(next) {
     try {
       localStorage.setItem(STORAGE,JSON.stringify(next));
@@ -152,6 +164,8 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     get("Description").value = current.description;
     get("Instruction").value = current.instructions[selected];
     get("Arena").value = current.board.arena;
+    get("PlayerSize").value = current.board.playerSize ?? 52;
+    get("StartingThrust").checked = current.board.markers[selected].thrust !== false;
     get("Duration").value = current.frames/FPS;
     get("Frame").max = get("EventFrame").max = scrub.max = current.frames;
     get("Time").max = current.frames/FPS;
@@ -168,6 +182,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     renderTracks();
     renderEvents();
     paintFrame();
+    gif.refresh();
   }
   function edit(change) {
     pause();
@@ -200,7 +215,8 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     frame = Math.min(frame,current.frames);
     drafts.clear(); selectedKeys.clear(); eventId = null;
     if (previousBoard.isVerticalCourt !== current.board.isVerticalCourt ||
-        previousBoard.arena !== current.board.arena || previousBoard.drawing !== current.board.drawing) {
+        previousBoard.arena !== current.board.arena || previousBoard.drawing !== current.board.drawing ||
+        previousBoard.playerSize !== current.board.playerSize) {
       loading = true;
       try { await board.load(current.board,theme); }
       finally { loading = false; }
@@ -224,6 +240,8 @@ export function openStrategyEditor(dialog, ordinary, theme) {
   function selectTrack(index) {
     selected = index;
     get("Instruction").value = current.instructions[index];
+    get("StartingThrust").checked = current.board.markers[index].thrust !== false;
+    updateThrustControl();
     get("EventPlayer").value = index;
     for (const [i,row] of trackRows.entries()) row.classList.toggle("is-selected",i===index);
     get("Ease").value = current.tracks[selected].find(key => key.frame === frame)?.ease || get("Ease").value;
@@ -321,12 +339,16 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       item.setAttribute("aria-pressed",String(event.id === eventId));
       return item;
     }));
-    for (const action of ["updateEvent","deleteEvent"]) dialog.querySelector(`[data-action="${action}"]`).disabled = !eventId;
+    for (const button of dialog.querySelectorAll('[data-action="updateEvent"],[data-action="deleteEvent"]')) button.disabled = !eventId;
+    const chosen = current.events.find(event=>event.id===eventId);
+    get("EventSelection").textContent = chosen ? (chosen.label || chosen.type)+" · frame "+chosen.frame : "";
   }
   function chooseEvent(id) {
     const event = current.events.find(value => value.id===id);
     if (!event) return;
     eventId = id;
+    selectedKeys.clear();
+    renderTracks();
     seek(event.frame);
     get("EventType").value = event.type;
     get("EventFrame").value = event.frame;
@@ -341,11 +363,39 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       player:Number(get("EventPlayer").value),label:get("EventLabel").value.trim(),note:get("EventNote").value.trim()};
     if (event.type === "Callout" && !event.label) { status("Enter a label for the callout."); return; }
     edit(() => {
-      current.events = [...current.events.filter(value=>value.id!==event.id),event].sort((a,b)=>a.frame-b.frame);
+      current.events = [...current.events.filter(value=>value.id!==event.id && !sameThrust(value,event)),event].sort((a,b)=>a.frame-b.frame);
       eventId = event.id;
     });
     chooseEvent(event.id);
   }
+  function thrustAtPlayhead() {
+    return current.events.find(event=>event.type==="Thrust" && event.player===selected && event.frame===frame);
+  }
+
+  function updateThrustControl() {
+    const existing = Boolean(thrustAtPlayhead());
+    const button = dialog.querySelector('[data-action="thrust"]');
+    button.textContent = existing ? "Remove thrust event" : "Add thrust event";
+    button.setAttribute("aria-pressed",String(existing));
+  }
+
+  function toggleThrust() {
+    const existing=thrustAtPlayhead();
+    const event={id:crypto.randomUUID(),type:"Thrust",player:selected,frame,label:"",note:""};
+    edit(()=>{
+      selectedKeys.clear();
+      if (existing) {
+        current.events=current.events.filter(value=>!sameThrust(value,event));
+        eventId=null;
+      } else {
+        current.events=[...current.events,event].sort((a,b)=>a.frame-b.frame);
+        eventId=event.id;
+      }
+    });
+    if (!existing) chooseEvent(event.id);
+    status(existing ? "Thrust event removed." : "Thrust event added at frame "+frame+".");
+  }
+
   function svg(tag,attrs) {
     const element = guides.ownerDocument.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [key,value] of Object.entries(attrs)) element.setAttribute(key,value);
@@ -384,17 +434,18 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       marker.classList.toggle("is-hidden",state.hidden[i]);
       marker.classList.toggle("strategy-pulse",Boolean(state.pulses[i]));
       marker.dataset.strategyPulse = state.pulses[i];
+      marker.dataset.thrust = String(current.board.markers[i].thrust !== false);
     }
     ball.hidden = !state.ball;
     if (state.ball) [ball.style.left,ball.style.top] = state.ball.map(n=>n+"%");
     const caption = get("Caption");
-    const line = get("Captions").checked && state.caption ?
-      [state.caption.label || state.caption.type,state.caption.note].filter(Boolean).join(" · ") : current.callout;
+    const line = captionFor(current,state,get("Captions").checked);
     if (caption.textContent !== line) caption.textContent = line;
     if (document.activeElement !== get("Frame")) get("Frame").value = frame;
     if (document.activeElement !== get("Time")) get("Time").value = stamp(frame);
     scrub.value = frame;
     head.style.left = frame/current.frames*100+"%";
+    updateThrustControl();
     if (raf === null) paintGuides();
   }
   function pause() {
@@ -447,7 +498,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     begin:()=>seek(0), prior:()=>seek(frame-1), next:()=>seek(frame+1), end:()=>seek(current.frames),
     play:togglePlayback, restart:()=>{seek(0);togglePlayback();},
     priorKey:()=>jumpKey(-1),nextKey:()=>jumpKey(1),
-    key:()=>enterKey(),all:()=>enterKey(true),
+    key:()=>enterKey(),all:()=>enterKey(true),thrust:toggleThrust,gifSettings:gif.toggle,
     shiftKeys:()=>paste(getSelectedKeys(),frame,true),
     deleteKeys:()=>{
       if (selectedKeys.size) edit(()=>{
@@ -472,7 +523,11 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       if (keys.length) edit(()=>keys.forEach(key=>setKey(current.tracks[selected],key)));
     },
     addEvent:()=>saveEvent(false),updateEvent:()=>saveEvent(true),
-    deleteEvent:()=>edit(()=>{current.events=current.events.filter(event=>event.id!==eventId);eventId=null;}),
+    deleteEvent:()=>{
+      if (!eventId) return;
+      edit(()=>{current.events=current.events.filter(event=>event.id!==eventId);eventId=null;});
+      status("Timeline event deleted.");
+    },
     save:()=>{
       pause();
       readCourt();
@@ -512,6 +567,8 @@ export function openStrategyEditor(dialog, ordinary, theme) {
   };
 
   function pickKey(target,event) {
+    eventId=null;
+    renderEvents();
     const i = Number(target.dataset.keyPlayer), at = Number(target.dataset.keyFrame);
     const id = keyId(i,at);
     if (event.shiftKey || event.ctrlKey || event.metaKey || get("Multi").checked) {
@@ -583,6 +640,13 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       eventId=null;selectedKeys.clear();drafts.clear();
     });
   };
+  get("PlayerSize").onchange = () => edit(()=>{
+    current.board.playerSize=clip(Math.round(Number(get("PlayerSize").value)),28,90);
+    board.setPlayerSize(current.board.playerSize);
+  });
+  get("StartingThrust").onchange = () => edit(()=>{
+    current.board.markers[selected].thrust=get("StartingThrust").checked;
+  });
   get("Arena").onchange = () => edit(()=>{current.board.arena=get("Arena").value;board.arena(current.board.arena);});
   get("Ease").onchange = ()=>{
     const keys = getSelectedKeys();
@@ -602,7 +666,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     const key = event.key.toLowerCase();
     const modifier = event.ctrlKey || event.metaKey;
     const action = modifier ? ({z:event.shiftKey?"redo":"undo",y:"redo",c:"copy",v:"paste",s:"save"})[key] :
-      ({arrowleft:event.shiftKey?"priorKey":"prior",arrowright:event.shiftKey?"nextKey":"next",home:"begin",end:"end",k:"key",delete:"deleteKeys"})[key];
+      ({arrowleft:event.shiftKey?"priorKey":"prior",arrowright:event.shiftKey?"nextKey":"next",home:"begin",end:"end",k:"key",t:"thrust",delete:eventId ? "deleteEvent" : "deleteKeys"})[key];
     if (!(action || key===" " && !event.target.closest?.("button"))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -613,6 +677,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
     if (!permitReplace()) event.preventDefault();
   };
   dialog.onclose = ()=>{
+    gif.cancel();
     pause();
     dialog.onclick = dialog.onkeydown = dialog.oncancel = dialog.onclose = null;
     dialog.replaceChildren();

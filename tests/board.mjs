@@ -490,6 +490,11 @@ try {
       const {data} = await send('Page.captureScreenshot');
       await writeFile(process.env.STRATEGY_MOBILE_SCREENSHOT,Buffer.from(data,"base64"));
     }
+    if (process.env.STRATEGY_GIF_DIR) {
+      await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+      const {checkStrategyGif} = await import("./strategy-gif.mjs");
+      await checkStrategyGif({evaluate,waitFor,send,action,change,key,profile});
+    }
     await action("close");
     console.log("Passed strategy court isolation, eight tracks, drag keyframing, precise interpolation, editing history, event timing, rotation, playbook restart, and mobile layout.");
   }

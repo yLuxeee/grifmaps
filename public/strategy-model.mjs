@@ -30,7 +30,7 @@ export function positionAt(initial, track, frame) {
   return [previous.x,previous.y];
 }
 
-// This is a pure frame sampler. A future exporter can call it in any frame order.
+// Playback and GIF export can sample any frame without changing editor state.
 export function sampleFrame(strategy, frame) {
   const points = strategy.tracks.map((track,i) => positionAt(strategy.board.markers[i],track,frame));
   const hidden = strategy.board.markers.map(marker => Boolean(marker.hidden));
@@ -51,6 +51,16 @@ export function sampleFrame(strategy, frame) {
     if (frame-event.frame < FPS*2 && ["Custom event","Callout","Score"].includes(event.type)) caption = event;
   }
   return {points,hidden,pulses,ball:carrier === null ? looseBall : points[carrier],caption};
+}
+
+export function captionFor(strategy, state, show) {
+  if (!show) return "";
+  if (!state.caption) return strategy.callout;
+  return [state.caption.label || state.caption.type,state.caption.note].filter(Boolean).join(" · ");
+}
+
+export function sameThrust(a,b) {
+  return a.type === "Thrust" && b.type === "Thrust" && a.player === b.player && a.frame === b.frame;
 }
 
 export function routeKeys(points, start, end) {

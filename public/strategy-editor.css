@@ -61,3 +61,6 @@
 }
 .strategy-court .field:not(.vertical-court):has(.sigma-art:not([hidden])) {width:min(100%,620px);height:auto;min-height:0;margin-inline:auto}
 .strategy-court body {overflow:hidden}
+#strategyEditor .strategy-gif {display:grid;gap:.45rem}
+#strategyEditor .strategy-gif[hidden],#strategyEditor .strategy-gif [hidden] {display:none}
+#strategyEditor .strategy-gif progress {width:9rem;accent-color:var(--toolbar-text)}

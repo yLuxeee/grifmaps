@@ -2766,15 +2766,7 @@ body[data-theme="grifballhub"]::after{
         });
       }
 
-      async function renderSnapshot() {
-        const rect = field.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
-        const exportCanvas = document.createElement("canvas");
-        exportCanvas.width = Math.round(rect.width * dpr);
-        exportCanvas.height = Math.round(rect.height * dpr);
-        const exportCtx = exportCanvas.getContext("2d");
-        exportCtx.scale(dpr, dpr);
-
+      async function paintSnapshotBackground(exportCtx, rect) {
         if (backgroundSelect.value === "grid") {
           drawGridBackground(exportCtx, rect.width, rect.height);
         } else if (backgroundSelect.value === "infinite-sigma") {
@@ -2824,6 +2816,40 @@ body[data-theme="grifballhub"]::after{
           exportCtx.stroke();
           exportCtx.restore();
         }
+      }
+
+      function paintSnapshotGoals(exportCtx, rect) {
+        Object.values(goalTargets).forEach((goalPoint) => {
+          const goalX = (parseFloat(goalPoint.dataset.x) / 100) * rect.width;
+          const goalY = (parseFloat(goalPoint.dataset.y) / 100) * rect.height;
+          const goalColor = goalPoint.classList.contains("red") ? "#ef4444" : "#3b82f6";
+          exportCtx.fillStyle = goalColor;
+          exportCtx.beginPath();
+          exportCtx.arc(goalX, goalY, 9, 0, Math.PI * 2);
+          exportCtx.fill();
+          exportCtx.strokeStyle = getComputedStyle(goalPoint).borderColor || "rgba(15, 23, 42, 0.35)";
+          exportCtx.lineWidth = 2;
+          exportCtx.stroke();
+
+          exportCtx.fillStyle = getComputedStyle(document.body).color || "#0f172a";
+          exportCtx.font = "11px \"Inter\", system-ui, sans-serif";
+          exportCtx.textAlign = "center";
+          exportCtx.textBaseline = "bottom";
+          exportCtx.fillText("GOAL", goalX, goalY - 12);
+        });
+
+      }
+
+      async function renderSnapshot() {
+        const rect = field.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const exportCanvas = document.createElement("canvas");
+        exportCanvas.width = Math.round(rect.width * dpr);
+        exportCanvas.height = Math.round(rect.height * dpr);
+        const exportCtx = exportCanvas.getContext("2d");
+        exportCtx.scale(dpr, dpr);
+
+        await paintSnapshotBackground(exportCtx, rect);
         exportCtx.drawImage(canvas, 0, 0, rect.width, rect.height);
 
         markers.forEach((marker) => {
@@ -2936,25 +2962,7 @@ body[data-theme="grifballhub"]::after{
           }
         });
 
-        Object.values(goalTargets).forEach((goalPoint) => {
-          const goalX = (parseFloat(goalPoint.dataset.x) / 100) * rect.width;
-          const goalY = (parseFloat(goalPoint.dataset.y) / 100) * rect.height;
-          const goalColor = goalPoint.classList.contains("red") ? "#ef4444" : "#3b82f6";
-          exportCtx.fillStyle = goalColor;
-          exportCtx.beginPath();
-          exportCtx.arc(goalX, goalY, 9, 0, Math.PI * 2);
-          exportCtx.fill();
-          exportCtx.strokeStyle = getComputedStyle(goalPoint).borderColor || "rgba(15, 23, 42, 0.35)";
-          exportCtx.lineWidth = 2;
-          exportCtx.stroke();
-
-          exportCtx.fillStyle = getComputedStyle(document.body).color || "#0f172a";
-          exportCtx.font = "11px \"Inter\", system-ui, sans-serif";
-          exportCtx.textAlign = "center";
-          exportCtx.textBaseline = "bottom";
-          exportCtx.fillText("GOAL", goalX, goalY - 12);
-        });
-
+        paintSnapshotGoals(exportCtx, rect);
         return exportCanvas;
       }
 
@@ -4621,7 +4629,7 @@ body[data-theme="grifballhub"]::after{
 
       function strategySnapshot() {
         const {drawing,...board} = getCurrentState();
-        return {...board,arena:backgroundSelect.value,drawing:drawing?.toDataURL("image/png") || null};
+        return {...board,arena:backgroundSelect.value,playerSize:Number(dotSizeControl.value),drawing:drawing?.toDataURL("image/png") || null};
       }
 
       if (strategyCourt) {
@@ -4633,6 +4641,31 @@ body[data-theme="grifballhub"]::after{
           setMode,
           clear: () => clearButton.click(),
           export: () => downloadButton.click(),
+          setPlayerSize(value) {
+            dotSizeControl.value = value;
+            handleDotSizeChange(value);
+          },
+          async prepareGif(resolution,drawings) {
+            const rect = field.getBoundingClientRect();
+            const scale = resolution / Math.min(rect.width,rect.height);
+            const output = document.createElement("canvas");
+            output.width = Math.round(rect.width*scale);
+            output.height = Math.round(rect.height*scale);
+            const context = output.getContext("2d",{alpha:false});
+            context.scale(output.width/rect.width,output.height/rect.height);
+            await paintSnapshotBackground(context,rect);
+            if (drawings) context.drawImage(canvas,0,0,rect.width,rect.height);
+            paintSnapshotGoals(context,rect);
+            const {playArrows:routes,fieldPoints} = getCurrentState();
+            return {background:await createImageBitmap(output),width:rect.width,height:rect.height,routes,fieldPoints,
+              dotSize:parseFloat(getComputedStyle(markers[0]).width) || getDotSizePixels(),
+              palette:markers.map(marker => {
+                const color = marker.dataset.color || getDefaultMarkerColor(marker);
+                return {color,ink:getReadableTextColor(color),label:marker.dataset.label || "",
+                  runner:marker.classList.contains("highlight"),rotation:Number(marker.dataset.rotation || 0)};
+              }),
+            };
+          },
           position: (index,x,y) => positionMarker(markers[index],x,y,false),
           async load(snapshot,theme) {
             let drawing = null;
@@ -4644,6 +4677,8 @@ body[data-theme="grifballhub"]::after{
               drawing.getContext("2d").drawImage(image,0,0);
             }
             setTheme(theme,true);
+            dotSizeControl.value = snapshot.playerSize ?? 52;
+            handleDotSizeChange(dotSizeControl.value);
             backgroundSelect.value = snapshot.arena;
             applyState({...snapshot,drawing});
             applyBackgroundPreset(snapshot.arena);
