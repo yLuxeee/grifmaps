@@ -52,6 +52,7 @@ const app = lobbyHandler({
 const resources = {
   "/": ["../index.html","text/html; charset=utf-8"],
   "/maps-multiplayer.js":["../public/maps-multiplayer.js","text/javascript"],
+  "/like-clockwork.webp":["../public/like-clockwork.webp","image/webp"],
   "/panda.png":["../public/panda.png","image/png"],
   "/GrifballHub.png":["../public/GrifballHub.png","image/png"],
 };
@@ -186,7 +187,10 @@ try {
   await Promise.all([guest,invite,fourth].map(user=>user.check('lobbyStatus.textContent==="Connected" && markers[0].dataset.label==="Personal"')));
   await host.check('lobbyCount.textContent==="4/4"');
   assert.equal(await value(invite,"document.documentElement.scrollWidth<=innerWidth"),true);
-  assert.notEqual(await value(guest,"document.body.dataset.theme"),"christmas");
+  assert.equal(await value(guest,"document.body.dataset.theme"),"christmas");
+  await host.evaluate('setTheme("like-clockwork");dotSizeControl.value=62;dotSizeControl.dispatchEvent(new Event("input",{bubbles:true}));backgroundSelect.value="football";backgroundSelect.dispatchEvent(new Event("change",{bubbles:true}))');
+  await Promise.all([host,guest,invite,fourth].map(user=>user.check('document.body.dataset.theme==="like-clockwork" && dotSizeControl.value==="62" && backgroundSelect.value==="football"')));
+  assert.equal(await value(guest,'dotSizeControl.disabled && backgroundSelect.disabled && themeToggle.disabled'),true);
   const fifth = await person(site);
   await fifth.submit("join","Fifth",code);
   await fifth.check('lobbyStatus.textContent.includes("full")');
@@ -194,6 +198,10 @@ try {
   assert.equal((await raw({action:"sync",...hostCredentials,secret:"A".repeat(43)})).status,403);
   assert.equal((await raw({action:"lock",...guestCredentials,locked:true})).status,403);
   assert.equal((await raw({action:"sync",...guestCredentials,edits:[{key:"m:0:pos",value:[-1,94]}]})).status,400);
+
+  const guestAppearance = await raw({action:"sync",...guestCredentials,court:false,edits:[
+    {key:"theme",value:"dark"},{key:"playerSize",value:30},{key:"appearanceArena",value:"ice"},{key:"arena",value:"ice"}]});
+  assert.deepEqual((await guestAppearance.json()).results,[]);
 
   // Put both pointers down, then verify movement reaches other browsers while
   // both drags are still in progress.
@@ -277,7 +285,7 @@ try {
   await host.check('lobbyCount.textContent==="3/4" && lobbyShareCode.textContent!=='+JSON.stringify(code));
   const freshCode = await value(host,"lobbyShareCode.textContent");
   await fifth.submit("join","Late",freshCode);
-  await fifth.check('lobbyStatus.textContent==="Connected" && markers[0].dataset.label==="Shrek" && isVerticalCourt');
+  await fifth.check('lobbyStatus.textContent==="Connected" && markers[0].dataset.label==="Shrek" && isVerticalCourt && document.body.dataset.theme==="like-clockwork" && dotSizeControl.value==="62" && backgroundSelect.value==="infinite-sigma"');
   await guest.evaluate(`(() => {
     const saved=JSON.parse(localStorage.getItem(sessionKey));
     saved.board.markers[0].label="From another personal tab";
@@ -286,6 +294,7 @@ try {
   })()`);
   await guest.evaluate("lobbyLeave.click()");
   await guest.check('!multiplayer.active && markers[0].dataset.label==="R1"');
+  assert.equal(await value(guest,"document.body.dataset.theme"),"dark");
   assert.equal(await value(guest,"localStorage.getItem(formationKey)"),guestPersonal);
   assert.equal(await value(guest,'JSON.parse(localStorage.getItem(sessionKey)).board.markers[0].label'),"From another personal tab");
 

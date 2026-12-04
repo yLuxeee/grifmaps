@@ -184,8 +184,10 @@ try {
   await evaluate('backgroundSelect.value="grid";applyBackgroundPreset("grid")');
   await click(0,'middle');
   const themes = await evaluate('themeOptions.map(t=>t.value)');
-  assert.equal(new Set(themes).size,47);
-  assert.ok(themes.includes('christmas'));
+  assert.equal(new Set(themes).size,44);
+  assert.ok(themes.includes('christmas') && themes.includes('like-clockwork'));
+  assert.equal(themes.length,44);
+  for (const retired of ['iceberg','creamsicle','war','pink-lemonade']) assert.ok(!themes.includes(retired));
   for (const theme of themes) {
     await evaluate('themeGrid.querySelector(\'[data-theme="'+theme+'"]\').click()');
     assert.equal(await evaluate('document.body.dataset.theme'),theme);
@@ -289,11 +291,11 @@ try {
   await mouse('mousePressed',a,b,'left',1);await mouse('mouseMoved',a+60,b+45,'left',1);await mouse('mouseReleased',a+60,b+45,'left');
   assert.equal(await evaluate('markerPlayArrows.size'),1);
   await key('m'); assert.equal(await evaluate('mode'),'move');
-  await evaluate('togglePieceShapeButton.click()');
+  assert.equal(await evaluate('document.querySelectorAll("#togglePieceShape,#spawnToggle,#arrowSpeed,.spawn-point").length'),0);
   assert.ok(await evaluate('renderSnapshot().then(c=>c.toDataURL().length>1000)'));
   await evaluate('saveNameInput.focus()');await key('t');
   assert.equal(await evaluate('markers[0].dataset.thrust'),'true');
-  await evaluate('saveNameInput.blur();togglePieceShapeButton.click();document.querySelector("#shortcuts").open=true');
+  await evaluate('saveNameInput.blur();document.querySelector("#shortcuts").open=true');
   assert.equal(await evaluate('reference.querySelectorAll("kbd").length'),13);
   await evaluate('document.querySelector("#shortcuts").open=false');
   if (process.env.BOARD_SCREENSHOT) {
@@ -315,14 +317,13 @@ try {
       });
     })`),'roster or saved position controls overflow at '+width);
   }
-  await evaluate('arrowSpeedControl.value="10";runPlayArrowsButton.click()');
+  await evaluate('runPlayArrowsButton.click()');
   assert.equal(await evaluate('isRunningPlayArrows'),true);
   for (let i=0;i<150 && await evaluate('isRunningPlayArrows');i++) await new Promise(r=>setTimeout(r,50));
   assert.equal(await evaluate('isRunningPlayArrows'),false);
   await evaluate('toggleCourtOrientationButton.click()');
   assert.equal(await evaluate('field.classList.contains("vertical-court")'),true);
-  await evaluate('toggleCourtOrientationButton.click();spawnToggle.click()');
-  assert.equal(await evaluate('getComputedStyle(field.querySelector(".spawn-point")).display'),'block');
+  await evaluate('toggleCourtOrientationButton.click()');
   await reload();
   assert.deepEqual(await evaluate('savedPositions[0].markers'),coordinates);
   const beforeReloadingPosition = await boardPlayers();
@@ -342,7 +343,7 @@ try {
   }
   // Exercise the automatic session independently of the named formations.
   const named = await evaluate('localStorage.getItem(formationKey)');
-  await evaluate('setTheme("vaporwave");handleDotSizeChange(dotSizeControl.value=60); spawnToggle.checked=true;spawnToggle.dispatchEvent(new Event("change",{bubbles:true}));colorPicker.value="#123456";brushSizeControl.value=13;arrowSpeedControl.value=7;togglePieceShapeButton.click(); selectPlayer(markers[1]);thrustControl.click();toggleCourtOrientationButton.click()');
+  await evaluate('setTheme("vaporwave");handleDotSizeChange(dotSizeControl.value=60);colorPicker.value="#123456";brushSizeControl.value=13; selectPlayer(markers[1]);thrustControl.click();toggleCourtOrientationButton.click()');
   await key('m');
   await evaluate('markers[1].scrollIntoView({block:"center"})');
   const [dx,dy] = await center(1);
@@ -352,7 +353,7 @@ try {
   await mouse('mousePressed',ax,ay,'left',1);await mouse('mouseMoved',ax+30,ay+23,'left',1);await mouse('mouseReleased',ax+30,ay+23,'left');
   await key('d');
   await mouse('mousePressed',ax,ay,'left',1);await mouse('mouseMoved',ax+36,ay+18,'left',1);await mouse('mouseReleased',ax+36,ay+18,'left');
-  const snapshot = () => evaluate(`(()=>{const {drawing,...board}=getCurrentState();return {board, drawing: drawing?.toDataURL(), theme:document.body.dataset.theme, arena:backgroundSelect.value, mode, selected:markers.indexOf(selectedPlayer),brush:colorPicker.value,size:dotSizeControl.value,weight:brushSizeControl.value,speed:arrowSpeedControl.value,spawn:spawnToggle.checked}})()`);
+  const snapshot = () => evaluate(`(()=>{const {drawing,...board}=getCurrentState();return {board, drawing: drawing?.toDataURL(), theme:document.body.dataset.theme, arena:backgroundSelect.value, mode, selected:markers.indexOf(selectedPlayer),brush:colorPicker.value,size:dotSizeControl.value,weight:brushSizeControl.value}})()`);
   const expected = await snapshot();
   assert.ok(expected.drawing && expected.board.playArrows.length);
   await reload();
@@ -381,6 +382,30 @@ try {
     await evaluate('localStorage.setItem(sessionKey,'+JSON.stringify(invalid)+')');
     await reload();
     assert.equal(await evaluate('markers.length===8 && mode==="move" && getCanvasSnapshot()===null'),true);
+  }
+  assert.equal(await evaluate(`(async()=> {
+    for (const vertical of [false,true]) {
+      applyCourtOrientation(vertical);
+      for (const {value} of backgroundSelect.options) {
+        backgroundSelect.value = value;
+        applyBackgroundPreset(value);
+        if (!courtImage.hidden) {
+          await courtImage.decode();
+          const matrix = new DOMMatrix(getComputedStyle(courtImage).transform);
+          if (vertical ? Math.abs(matrix.a)>1e-6 || matrix.b>=0 : matrix.a<=0 || Math.abs(matrix.b)>1e-6) return false;
+          const picture=courtImage.getBoundingClientRect(), board=field.getBoundingClientRect();
+          if (picture.width>board.width || picture.height>board.height) return false;
+        }
+        if (!(await renderSnapshot()).width) return false;
+      }
+    }
+    applyCourtOrientation(false);
+    return true;
+  })()`),true,"Every background should render and export in both orientations");
+  if (process.env.CLOCKWORK_SCREENSHOT) {
+    await evaluate('(async()=>{window.scrollTo(0,0);setTheme("like-clockwork");const art=new Image();art.src="/like-clockwork.webp";await art.decode();await new Promise(requestAnimationFrame)})()');
+    const {data} = await send('Page.captureScreenshot');
+    await writeFile(process.env.CLOCKWORK_SCREENSHOT,Buffer.from(data,"base64"));
   }
   assert.deepEqual(errors,[]);
   console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export, responsive layout, session reload, full browser restart and reset.');

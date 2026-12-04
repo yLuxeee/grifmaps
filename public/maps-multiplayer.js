@@ -8,6 +8,7 @@ const endpoint = "/api/maps/lobby";
 const storageKey = "grifmaps.lobby.tab.v1";
 const cursorColors = ["#fde047","#67e8f9","#f9a8d4","#c4b5fd"];
 const delay = 125;
+const appearanceKeys = new Set(["theme","playerSize","appearanceArena","arena"]);
 const validPoint = p => Array.isArray(p) && p.length === 2 &&
   p.every(n => Number.isFinite(n) && n >= 0 && n <= 100);
 const inkId = /^ink:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -43,6 +44,7 @@ export function installMultiplayer(board) {
 
   function show(message) { status.textContent = message; }
   function canEdit() { return !access || (!reconnecting && blockedRevision <= revision && room && (!room.locked || room.host === room.you)); }
+  function canChangeAppearance() { return !access || Boolean(canEdit() && room?.host === room?.you); }
   function safeStorage(set) {
     try { return set(); } catch { return null; }
   }
@@ -369,6 +371,7 @@ export function installMultiplayer(board) {
   }
 
   function updateControls() {
+    board.appearanceControls(canChangeAppearance() === false);
     form.hidden = Boolean(access);
     leaveControls.hidden = !access;
     hostControls.hidden = !room || room.host !== room.you;
@@ -449,7 +452,8 @@ export function installMultiplayer(board) {
     if (!access || !canEdit() || updating) return;
     const props = board.read();
     const localMove = move ? `m:${move.index}:pos` : null;
-    const changes = Object.entries(props).filter(([key,value]) => key !== localMove && !same(displayed[key],value));
+    const changes = Object.entries(props).filter(([key,value]) => key !== localMove &&
+      (!appearanceKeys.has(key) || canChangeAppearance()) && !same(displayed[key],value));
     if (!changes.length) return;
     const record = gesture || newRecord();
     for (const [key,value] of changes) enqueue(key,value,record);
@@ -658,7 +662,8 @@ export function installMultiplayer(board) {
   }
   return {
     get active() { return Boolean(access); },
-    canEdit,scheduleCapture,
+    canEdit,canChangeAppearance,scheduleCapture,
+    get canonicalInk() { return typeof authoritative["ink:baseCourt"]?.value === "boolean"; },
     undo:() => step(history,redoHistory),
     redo:() => step(redoHistory,history),
     beginGesture() { if (access && canEdit() && !gesture) gesture = newRecord(); },
