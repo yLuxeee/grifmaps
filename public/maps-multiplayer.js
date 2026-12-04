@@ -8,6 +8,9 @@ const endpoint = "/api/maps/lobby";
 const storageKey = "grifmaps.lobby.tab.v1";
 const cursorColors = ["#fde047","#67e8f9","#f9a8d4","#c4b5fd"];
 const delay = 125;
+const validPoint = p => Array.isArray(p) && p.length === 2 &&
+  p.every(n => Number.isFinite(n) && n >= 0 && n <= 100);
+const inkId = /^ink:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function installMultiplayer(board) {
   const find = id => document.getElementById(id);
@@ -31,11 +34,15 @@ export function installMultiplayer(board) {
   let updating = false;
   const remoteCursors = new Map();
   const cursorChannels = new Map(), cursorPackets = new Map();
-  let cursorSendTimer, cursorReady = false;
+  let cursorSendTimer, cursorPaintFrame, cursorReady = false, rosterSignature;
+  let move, liveFrame, liveTimer, expireLive, lastLiveAt = -Infinity;
+  let wantedRevision = -1, blockedRevision = -1;
+  const remoteMoves = new Map(), remoteInk = new Map(), liveSequence = new Map();
+  let sequence = 0;
 
 
   function show(message) { status.textContent = message; }
-  function canEdit() { return !access || (!reconnecting && room && (!room.locked || room.host === room.you)); }
+  function canEdit() { return !access || (!reconnecting && blockedRevision <= revision && room && (!room.locked || room.host === room.you)); }
   function safeStorage(set) {
     try { return set(); } catch { return null; }
   }
@@ -65,9 +72,10 @@ export function installMultiplayer(board) {
         document.head.append(script);
       });
     }
-    auth = window.supabase.createClient(config.url,config.key,{auth:{
-      storageKey:"grifmaps-lobby-auth",detectSessionInUrl:false,
-    }});
+    const legacy = room && !room.live && !safeStorage(() => sessionStorage.getItem("grifmaps-lobby-auth-tab"));
+    auth = window.supabase.createClient(config.url,config.key,{auth:legacy ?
+      {storageKey:"grifmaps-lobby-auth",detectSessionInUrl:false} :
+      {storage:sessionStorage,storageKey:"grifmaps-lobby-auth-tab",detectSessionInUrl:false}});
     return auth;
   }
 
@@ -90,10 +98,21 @@ export function installMultiplayer(board) {
       await sdk.realtime.setAuth();
       if (generation !== realtimeGeneration) return;
       channel = sdk.channel("maps:" + topic,{config:{private:true}})
-        .on("broadcast",{event:"changed"},() => schedule(0))
+        .on("broadcast",{event:"changed"},({payload}) => {
+          if (generation !== realtimeGeneration) return;
+          if (Number.isSafeInteger(payload?.revision)) wantedRevision = Math.max(wantedRevision,payload.revision);
+          schedule(0);
+        })
+        .on("broadcast",{event:"invalidate"},({payload}) => {
+          if (generation !== realtimeGeneration || !Number.isSafeInteger(payload?.revision) || payload.revision <= revision) return;
+          wantedRevision = blockedRevision = Math.max(wantedRevision,payload.revision);
+          clearLive();
+          schedule(0);
+        })
         .subscribe(state => {
           if (generation !== realtimeGeneration) return;
           realtimeReady = state === "SUBSCRIBED";
+          if (!realtimeReady) clearLive();
           updateCursorChannels();
           schedule(0);
         });
@@ -107,6 +126,8 @@ export function installMultiplayer(board) {
     for (const feed of cursorChannels.values()) void auth.removeChannel(feed).catch(() => {});
     cursorChannels.clear(); cursorPackets.clear();
     cursorReady = false;
+    clearLive();
+    liveSequence.clear();
     channel = channelTopic = null;
   }
 
@@ -132,18 +153,29 @@ export function installMultiplayer(board) {
 
   function receive(result) {
     if (result.revision < revision) return;
-    const couldEdit = canEdit();
     room = result;
-    if (couldEdit && result.locked && result.host !== result.you) {
+    if (result.locked && result.host !== result.you && (gesture || pending.size)) {
       board.cancelGesture();
-      gesture = stroke = null;
+      gesture = stroke = move = null;
       pending.clear();
     }
     if (result.full) authoritative = {};
     Object.assign(authoritative,result.changes);
     revision = result.revision;
     reconnecting = false;
+    if (Object.hasOwn(result.changes,"court") || Object.hasOwn(result.changes,"ink:baseVisible")) clearLive();
+    for (const [index,preview] of remoteMoves) {
+      if (preview.base !== authoritative[`m:${index}:pos`]?.rev || !mayPreview(preview.id)) removeMove(index);
+    }
+    let previewsChanged = false;
+    for (const [key,preview] of remoteInk) {
+      if (Object.hasOwn(authoritative,key) || !mayPreview(preview.id)) {
+        remoteInk.delete(key);
+        previewsChanged = true;
+      }
+    }
     render();
+    if (previewsChanged || remoteInk.size || stroke?.live) paint();
     updateControls();
     subscribe(result.topic);
     updateCursorChannels();
@@ -166,10 +198,11 @@ export function installMultiplayer(board) {
       feed.on("broadcast",{event:"cursor"},({payload}) => {
         if (generation !== realtimeGeneration || id === room?.you) return;
         const point = payload?.point;
-        if (point !== null && (!Array.isArray(point) || point.length !== 2 ||
-            !point.every(n => Number.isFinite(n) && n >= 0 && n <= 100))) return;
+        if (point !== null && !validPoint(point)) return;
         cursorPackets.set(id,{point,until:Date.now()+3000});
-        renderCursors();
+        scheduleCursorPaint();
+      }).on("broadcast",{event:"live"},({payload}) => {
+        if (generation === realtimeGeneration && id !== room?.you) receiveLive(id,payload);
       }).subscribe(state => {
         if (generation !== realtimeGeneration || id !== room?.you) return;
         cursorReady = state === "SUBSCRIBED";
@@ -182,6 +215,7 @@ export function installMultiplayer(board) {
   function sendCursor() {
     if (!access || !room || reconnecting || cursor === undefined) return;
     if (!cursorReady) { schedule(delay); return; }
+    if (room.live) { scheduleLive(); return; }
     if (cursorSendTimer) return;
     cursorSendTimer = setTimeout(() => {
       cursorSendTimer = null;
@@ -193,10 +227,128 @@ export function installMultiplayer(board) {
     },145);
   }
 
+  function mayPreview(id) {
+    return room?.live && realtimeReady && !reconnecting && blockedRevision <= revision &&
+      room.participants.some(person => person.id === id) && (!room.locked || room.host === id);
+  }
+
+  function scheduleLive() {
+    if (liveTimer || !cursorReady || blockedRevision > revision) return;
+    const seats = room?.participants.length || 1;
+    // Count both ingress and fan-out against the shared project budget.
+    const hz = Math.min(16, Math.floor(76/(seats*seats)));
+    liveTimer = setTimeout(() => {
+      liveTimer = null;
+      if (!access || !cursorReady || !realtimeReady || reconnecting || blockedRevision > revision) return;
+      sequence = Math.max(sequence+1,Date.now()*1000);
+      const packet = {seq:sequence};
+      if (cursor !== undefined) { packet.cursor = cursor; cursor = undefined; }
+      if (mayPreview(room.you)) {
+        if (move?.dirty) {
+          packet.move = [move.index,move.base,move.point];
+          move.dirty = false;
+        }
+        if (stroke?.live && stroke.offset < stroke.points.length) {
+          const points = stroke.points.slice(stroke.offset,stroke.offset+64);
+          packet.ink = [stroke.key,stroke.offset,stroke.color,stroke.width,points];
+          stroke.offset += points.length;
+        }
+        packet.court = authoritative.court?.rev;
+      }
+      if (!packet.move && !packet.ink && !Object.hasOwn(packet,"cursor")) return;
+      lastLiveAt = performance.now();
+      void cursorChannels.get(room.you)?.send({type:"broadcast",event:"live",payload:packet}).catch(() => {});
+      if (stroke?.live && stroke.offset < stroke.points.length) scheduleLive();
+    },Math.max(0,1000/hz - (performance.now()-lastLiveAt)));
+  }
+
+  function receiveLive(id,packet) {
+    if (!room?.live || reconnecting || blockedRevision > revision ||
+        !room.participants.some(person => person.id === id) ||
+        !Number.isSafeInteger(packet?.seq) || packet.seq <= (liveSequence.get(id) || 0)) return;
+    liveSequence.set(id,packet.seq);
+    if (packet.cursor === null || validPoint(packet.cursor)) {
+      cursorPackets.set(id,{point:packet.cursor,until:Date.now()+3000});
+      scheduleCursorPaint();
+    }
+    if (!mayPreview(id) || packet.court !== authoritative.court?.rev) return;
+    const now = performance.now();
+    if (Array.isArray(packet.move) && packet.move.length === 3) {
+      const [index,base,point] = packet.move, entry = authoritative[`m:${index}:pos`];
+      if (Number.isInteger(index) && index >= 0 && index < 8 && index !== move?.index &&
+          Number.isSafeInteger(base) && base === entry?.rev && validPoint(point)) {
+        const previous = remoteMoves.get(index);
+        remoteMoves.set(index,{id,base,from:previous?.current || entry.value,point,start:now,until:now+900});
+        animateLive();
+      }
+    }
+    if (Array.isArray(packet.ink) && packet.ink.length === 5) {
+      const [key,offset,color,width,points] = packet.ink, previous = remoteInk.get(key);
+      if (typeof key === "string" && inkId.test(key) && !Object.hasOwn(authoritative,key) &&
+          !Object.hasOwn(displayed,key) && (!previous || previous.id === id) &&
+          offset === (previous?.points.length || 0) && Array.isArray(points) && points.length >= (offset ? 1 : 2) &&
+          points.length <= 64 && offset + points.length <= 384 &&
+          typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) &&
+          Number.isFinite(width) && width >= .05 && width <= 15 && points.every(validPoint)) {
+        if (!previous) {
+          for (const [old,entry] of remoteInk) if (entry.id === id) remoteInk.delete(old);
+        }
+        remoteInk.set(key,{id,color,width,points:[...(previous?.points || []),...points],until:now+4500});
+        paint();
+        animateLive();
+      }
+    }
+  }
+
+  function removeMove(index) {
+    remoteMoves.delete(index);
+    board.previewMarker(index,null);
+  }
+
+  function animateLive() {
+    if (liveFrame) return;
+    liveFrame = requestAnimationFrame(function frame(now) {
+      liveFrame = null;
+      let active = false, expiredInk = false, nextExpiry = Infinity;
+      for (const [index,preview] of remoteMoves) {
+        if (now >= preview.until) { removeMove(index); continue; }
+        const fraction = Math.min(1,Math.max(0,(now-preview.start)/55));
+        preview.current = preview.point.map((n,i) => preview.from[i] + (n-preview.from[i])*fraction);
+        board.previewMarker(index,preview.current);
+        active ||= fraction < 1;
+        nextExpiry = Math.min(nextExpiry,preview.until);
+      }
+      for (const [key,entry] of remoteInk) {
+        if (now >= entry.until) { remoteInk.delete(key); expiredInk = true; }
+        else nextExpiry = Math.min(nextExpiry,entry.until);
+      }
+      if (expiredInk) paint();
+      clearTimeout(expireLive);
+      if (active) animateLive();
+      else if (Number.isFinite(nextExpiry)) expireLive = setTimeout(animateLive,Math.max(1,nextExpiry-now));
+    });
+  }
+
+  function clearLive() {
+    clearTimeout(liveTimer); liveTimer = null;
+    clearTimeout(expireLive);
+    cancelAnimationFrame(liveFrame); liveFrame = null;
+    for (const index of remoteMoves.keys()) removeMove(index);
+    if (remoteInk.size) { remoteInk.clear(); paint(); }
+  }
+
+  function paint() {
+    const ink = {...displayed};
+    for (const [key,entry] of remoteInk) ink[key] = entry;
+    if (stroke?.live) ink[stroke.key] = stroke;
+    board.paint(ink);
+  }
+
   function render() {
     const merged = Object.fromEntries(Object.entries(authoritative).map(([key,entry]) => [key,entry.value]));
     for (const [key,edit] of sent) merged[key] = edit.value;
     for (const [key,edit] of pending) merged[key] = edit.value;
+    if (move) merged[`m:${move.index}:pos`] = move.point;
     updating = true;
     try { board.render(merged,displayed); } finally { updating = false; }
     displayed = merged;
@@ -213,21 +365,32 @@ export function installMultiplayer(board) {
     label.hidden = false;
     label.textContent = "Shared board" + (canEdit() ? "" : " · view only");
     show(reconnecting ? (navigator.onLine ? "Reconnecting…" : "Disconnected · reconnecting when online") : "Connected");
-    participants.replaceChildren();
-    for (const person of room.participants) {
-      const row = document.createElement("li");
-      row.append(document.createTextNode(person.name + (person.id === room.host ? " · Host" : "") +
-        (person.id === room.you ? " · You" : "") + (person.online ? "" : " · Offline")));
-      if (room.host === room.you && person.id !== room.you) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.textContent = "Remove";
-        remove.onclick = () => management("kick",{target:person.id});
-        row.append(remove);
+    const signature = JSON.stringify(room.participants.map(({id,name,online}) => [id,name,online]));
+    if (signature !== rosterSignature) {
+      rosterSignature = signature;
+      participants.replaceChildren();
+      for (const person of room.participants) {
+        const row = document.createElement("li");
+        row.append(document.createTextNode(person.name + (person.id === room.host ? " · Host" : "") +
+          (person.id === room.you ? " · You" : "") + (person.online ? "" : " · Offline")));
+        if (room.host === room.you && person.id !== room.you) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "Remove";
+          remove.onclick = () => management("kick",{target:person.id});
+          row.append(remove);
+        }
+        participants.append(row);
       }
-      participants.append(row);
     }
-    renderCursors();
+    scheduleCursorPaint();
+  }
+
+  function scheduleCursorPaint() {
+    if (!cursorPaintFrame) cursorPaintFrame = requestAnimationFrame(() => {
+      cursorPaintFrame = null;
+      renderCursors();
+    });
   }
 
   function renderCursors() {
@@ -249,7 +412,7 @@ export function installMultiplayer(board) {
           remoteCursors.set(person.id,pointer);
         }
         const pointer = remoteCursors.get(person.id);
-        pointer.textContent = person.name;
+        if (pointer.textContent !== person.name) pointer.textContent = person.name;
         pointer.style.setProperty("--cursor-color",cursorColors[i]);
         pointer.style.left = point[0] + "%";
         pointer.style.top = point[1] + "%";
@@ -271,7 +434,8 @@ export function installMultiplayer(board) {
     captureTimer = null;
     if (!access || !canEdit() || updating) return;
     const props = board.read();
-    const changes = Object.entries(props).filter(([key,value]) => !same(displayed[key],value));
+    const localMove = move ? `m:${move.index}:pos` : null;
+    const changes = Object.entries(props).filter(([key,value]) => key !== localMove && !same(displayed[key],value));
     if (!changes.length) return;
     const record = gesture || newRecord();
     for (const [key,value] of changes) enqueue(key,value,record);
@@ -326,7 +490,8 @@ export function installMultiplayer(board) {
     } catch (error) {
       if (credentials !== access) return;
       if ([403,404].includes(error.status)) { detach(error.message); return; }
-      sent.clear(); pending.clear(); gesture = stroke = null;
+      sent.clear(); pending.clear(); gesture = stroke = move = null;
+      clearLive();
       history = []; redoHistory = [];
       board.cancelGesture();
       reconnecting = true;
@@ -335,7 +500,8 @@ export function installMultiplayer(board) {
       if ([400,413,429].includes(error.status)) show(error.message + " Resyncing…");
     } finally {
       inFlight = false;
-      if (access) schedule(reconnecting ? 1500 : pending.size || (!cursorReady && cursor !== undefined) ? delay : realtimeReady ? 8000 : 550);
+      if (access) schedule(reconnecting ? 1500 : pending.size || wantedRevision > revision ? 0 :
+        !cursorReady && cursor !== undefined ? delay : realtimeReady ? 8000 : 550);
     }
   }
 
@@ -367,12 +533,14 @@ export function installMultiplayer(board) {
     board.flush();
     access = local = room = null;
     revision = -1;
+    wantedRevision = blockedRevision = -1;
+    rosterSignature = null;
     clearTimeout(timer);
     clearTimeout(captureTimer);
     captureTimer = null;
     immediate = Infinity;
     authoritative = {}; displayed = {}; pending.clear(); sent.clear();
-    reconnecting = false; gesture = stroke = null; history = []; redoHistory = [];
+    reconnecting = false; gesture = stroke = move = null; history = []; redoHistory = [];
     cursor = lastCursor = undefined;
     clearTimeout(cursorSendTimer); cursorSendTimer = null;
     closeChannel();
@@ -454,7 +622,8 @@ export function installMultiplayer(board) {
   window.addEventListener("offline",() => {
     if (!access) return;
     reconnecting = true;
-    pending.clear(); sent.clear(); gesture = stroke = null;
+    pending.clear(); sent.clear(); gesture = stroke = move = null;
+    clearLive();
     history = []; redoHistory = [];
     board.cancelGesture();
     render(); updateControls();
@@ -473,11 +642,35 @@ export function installMultiplayer(board) {
     undo:() => step(history,redoHistory),
     redo:() => step(redoHistory,history),
     beginGesture() { if (access && canEdit() && !gesture) gesture = newRecord(); },
-    endGesture() { capture(); gesture = stroke = null; },
+    moveMarker(index,point) {
+      if (!gesture || !mayPreview(room?.you) || !cursorReady && !move) return false;
+      if (!move) {
+        removeMove(index);
+        move = {index,base:authoritative[`m:${index}:pos`].rev};
+      }
+      move.point = point;
+      move.dirty = true;
+      scheduleLive();
+      return true;
+    },
+    endGesture() {
+      capture();
+      if (move && canEdit()) enqueue(`m:${move.index}:pos`,move.point,gesture);
+      if (stroke?.live && canEdit()) enqueue(stroke.key,{color:stroke.color,width:stroke.width,points:stroke.points},gesture);
+      const finish = move || stroke?.live;
+      gesture = stroke = move = null;
+      if (finish) schedule(0);
+    },
     paint(from,to,color,width) {
       if (!canEdit()) return;
-      if (!stroke || stroke.points.length >= 384) stroke = {key:"ink:"+crypto.randomUUID(),color,width,points:[from]};
+      if (!stroke || stroke.points.length >= 384) {
+        if (stroke?.live) enqueue(stroke.key,{color:stroke.color,width:stroke.width,points:stroke.points},gesture);
+        stroke = {key:"ink:"+crypto.randomUUID(),color,width,points:[from],offset:0,live:mayPreview(room?.you) && cursorReady};
+      }
+      const last = stroke.points.at(-1);
+      if (stroke.live && Math.hypot(last[0]-to[0],last[1]-to[1]) < .04) return;
       stroke.points.push(to);
+      if (stroke.live) { scheduleLive(); paint(); return; }
       enqueue(stroke.key,{color:stroke.color,width:stroke.width,points:stroke.points.slice()},gesture || newRecord());
       board.paint(displayed);
     },
@@ -490,7 +683,7 @@ export function installMultiplayer(board) {
       }
       board.paint(displayed);
     },
-    repaint() { if (access && room) board.paint(displayed); },
+    repaint() { if (access && room) paint(); },
     cursor(point) {
       if (!access || !room || reconnecting || same(lastCursor,point)) return;
       lastCursor = cursor = point;

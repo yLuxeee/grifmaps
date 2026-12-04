@@ -2223,8 +2223,8 @@ body[data-theme="grifballhub"]::after{
         };
       }
 
-      function positionMarker(marker, xPercent, yPercent) {
-        if (marker.dataset.x !== xPercent.toFixed(2) || marker.dataset.y !== yPercent.toFixed(2)) queueSessionSave();
+      function positionMarker(marker, xPercent, yPercent, capture = true) {
+        if (capture && (marker.dataset.x !== xPercent.toFixed(2) || marker.dataset.y !== yPercent.toFixed(2))) queueSessionSave();
         marker.style.left = `${xPercent}%`;
         marker.style.top = `${yPercent}%`;
         marker.dataset.x = xPercent.toFixed(2);
@@ -3190,7 +3190,9 @@ body[data-theme="grifballhub"]::after{
         const targetX = clamp(x - pointerOffset.x, markerWidthPercent, 100 - markerWidthPercent);
         const targetY = clamp(y - pointerOffset.y, markerHeightPercent, 100 - markerHeightPercent);
 
-        positionMarker(activeMarker, targetX, targetY);
+        const live = multiplayer?.moveMarker(markers.indexOf(activeMarker),
+          [Number(targetX.toFixed(2)),Number(targetY.toFixed(2))]);
+        positionMarker(activeMarker, targetX, targetY,!live);
       }
 
       function endMarkerDrag(event) {
@@ -4635,6 +4637,12 @@ body[data-theme="grifballhub"]::after{
           const {installMultiplayer} = await import("/maps-multiplayer.js");
           multiplayer = installMultiplayer({
             read:readSharedBoard,render:renderSharedBoard,seed:seedSharedBoard,paint:paintSharedInk,
+            previewMarker: (index, point) => {
+              const marker = markers[index];
+              const [x,y] = point || [marker.dataset.x,marker.dataset.y];
+              marker.style.left = x + "%";
+              marker.style.top = y + "%";
+            },
             flush:flushSession,
             preserve:() => ({state:getCurrentState(),arena:backgroundSelect.value,spawns:spawnToggle.checked,
               selected:selectedPlayer,quiz:quizModeToggle?.getAttribute("aria-pressed") === "true"}),
