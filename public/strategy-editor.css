@@ -1,0 +1,63 @@
+#strategyEditor {width:min(1180px,96vw);max-width:none;max-height:94dvh;padding:0;border:1px solid var(--panel-border);border-radius:14px;background:var(--panel-bg);color:var(--toolbar-text);overscroll-behavior:contain}
+#strategyEditor::backdrop {background:#071827a8}
+#strategyEditor * {box-sizing:border-box}
+#strategyEditor :is(h2,h3,p) {margin:0}
+#strategyEditor button,#strategyEditor :is(input,select,textarea) {font:inherit;color:inherit;background:var(--hint-bg);border:1px solid var(--panel-border);border-radius:6px;padding:.42rem .55rem;min-width:0}
+#strategyEditor button {cursor:pointer}
+#strategyEditor button:disabled {opacity:.55;cursor:default}
+#strategyEditor button[aria-pressed="true"] {background:var(--toolbar-text);color:var(--active-ink)}
+#strategyEditor :is(input,select,textarea) {accent-color:var(--toolbar-text)}
+#strategyEditor input[type=number] {width:6em}
+#strategyEditor textarea {width:100%;min-height:4em;resize:vertical}
+#strategyEditor .strategy-header {position:sticky;top:0;z-index:5;border-bottom:1px solid var(--panel-border);background:var(--toolbar-bg);padding:.65rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+#strategyEditor .strategy-content {padding:.75rem 1rem;display:grid;gap:.65rem}
+#strategyEditor .strategy-toolbar,#strategyEditor .strategy-meta {display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+#strategyEditor .strategy-meta > label:first-child {flex:1 1 14rem}
+#strategyEditor .strategy-meta input {width:min(100%,16rem)}
+#strategyEditor label {display:inline-flex;align-items:center;gap:.35rem;max-width:100%}
+#strategyEditor .strategy-card {border:1px solid var(--panel-border);border-radius:9px;padding:.6rem .75rem;min-width:0}
+#strategyEditor .strategy-card > summary {font-weight:700;cursor:pointer}
+#strategyEditor .strategy-card[open] > summary {margin-bottom:.55rem}
+#strategyEditor iframe {display:block;width:100%;border:0}
+#strategyEditor #strategyCaption {min-height:1.5em;font-weight:700;overflow-wrap:anywhere}
+#strategyEditor #strategyStatus {min-height:1.4em}
+#strategyEditor .strategy-timeline {overflow-x:auto;margin:.55rem 0;border-radius:6px;border:1px solid var(--panel-border)}
+#strategyEditor .strategy-timeline-content {position:relative;min-width:100%;background:var(--hint-bg)}
+#strategyEditor .strategy-scrub {display:block;width:100%;margin:0;height:1.7rem;touch-action:pan-y}
+#strategyEditor .strategy-track {position:relative;width:100%;height:1.85rem;border-top:1px solid var(--panel-border);background:linear-gradient(90deg,var(--track-tint,transparent),transparent 60%),repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#7894aa38 calc(10% - 1px) 10%)}
+#strategyEditor .strategy-track.is-selected {outline:2px solid var(--toolbar-text);outline-offset:-2px}
+#strategyEditor .strategy-track .track-label {position:sticky;left:0;z-index:2;padding:.16rem .4rem;border-radius:0 4px 4px 0;max-width:5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#strategyEditor button.strategy-key {position:absolute;z-index:1;top:50%;transform:translate(-50%,-50%) rotate(45deg);height:.75rem;width:.75rem;padding:0;border:1px solid #fff;border-radius:2px;background:var(--key-color,#b69734);box-shadow:0 0 0 1px #23354b;touch-action:none}
+#strategyEditor button.strategy-key.is-picked {box-shadow:0 0 0 3px var(--toolbar-text)}
+#strategyEditor .strategy-head-line {position:absolute;z-index:3;top:1.7rem;bottom:0;width:2px;background:var(--toolbar-text);pointer-events:none;transform:translateX(-1px)}
+#strategyEditor .strategy-two-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.6rem;align-items:start}
+#strategyEditor .strategy-stack {display:grid;gap:.45rem}
+#strategyEditor .strategy-stack label {display:flex;align-items:start}
+#strategyEditor .strategy-stack label > span {min-width:5rem}
+#strategyEditor .strategy-stack label > :is(input,textarea) {flex:1}
+#strategyEditor .strategy-library select {max-width:100%}
+#strategyEditor .strategy-event-list {max-height:9rem;overflow:auto;display:grid;gap:.25rem}
+#strategyEditor .strategy-event-list button {text-align:left}
+.strategy-court body {padding:0;background:transparent}
+.strategy-court .app {width:100%;gap:0}
+.strategy-court :is(.mast,#multiplayer,.toolbar,.rail,footer,.court-foot) {display:none}
+.strategy-court :is(.field-stage,.field-wrapper) {display:block}
+.strategy-court .court-card {padding:.42rem}
+.strategy-court .court-head {padding:.1rem .3rem .4rem}
+.strategy-court .field:not(.vertical-court) {height:clamp(245px,49vw,430px);min-height:0}
+.strategy-court .field.vertical-court {height:clamp(340px,58vw,525px);min-height:0;max-width:min(100%,440px)}
+.strategy-court .field.illustrated-court.vertical-court {height:auto;max-width:min(100%,350px)}
+.strategy-court .field.illustrated-court:not(.vertical-court) {height:auto;width:min(100%,645px);margin-inline:auto}
+.strategy-court .strategy-guides {position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.strategy-court .strategy-pulse .piece {outline:5px solid #ffe077;outline-offset:3px}
+.strategy-court .strategy-pulse[data-strategy-pulse="Thrust"] .piece {outline-color:#64e8fa}
+.strategy-court .strategy-ball {position:absolute;transform:translate(65%,-120%);width:13px;height:13px;border-radius:50%;border:2px solid #fff;background:#f2a51e;box-shadow:0 0 0 1px #432500;z-index:5;pointer-events:none}
+@media(max-width:520px) {
+  #strategyEditor {width:98vw;max-height:96dvh}
+  #strategyEditor :is(.strategy-content,.strategy-header) {padding:.45rem}
+  #strategyEditor .strategy-card {padding:.45rem}
+  #strategyEditor button {min-height:34px}
+  #strategyEditor button.strategy-key {min-height:0}
+}
+.strategy-court .field:not(.vertical-court):has(.sigma-art:not([hidden])) {width:min(100%,620px);height:auto;min-height:0;margin-inline:auto}
+.strategy-court body {overflow:hidden}

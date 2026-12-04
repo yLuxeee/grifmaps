@@ -407,6 +407,92 @@ try {
     const {data} = await send('Page.captureScreenshot');
     await writeFile(process.env.CLOCKWORK_SCREENSHOT,Buffer.from(data,"base64"));
   }
+  if (process.env.BOARD_TEST_URL?.startsWith("http")) {
+    const waitFor = async expression => {
+      for (let attempt=0;attempt<160;attempt++) {
+        if (await evaluate(expression)) return;
+        await new Promise(resolve=>setTimeout(resolve,45));
+      }
+      throw new Error("Strategy editor condition timed out: "+expression);
+    };
+    const openEditor = async () => {
+      await evaluate('document.getElementById("openStrategyEditor").click()');
+      await waitFor('!!document.getElementById("strategyFrame")?.max');
+    };
+    const action = name => evaluate(`document.querySelector('#strategyEditor [data-action="${name}"]').click()`);
+    const change = (id,value) => evaluate(`(()=>{const input=document.getElementById(${JSON.stringify("strategy"+id)});input.value=${JSON.stringify(value)};input.dispatchEvent(new Event("change"))})()`);
+    const point = i => evaluate(`[...document.querySelector("#strategyEditor iframe").contentWindow.strategyBoard.markers].slice(${i},${i+1}).map(m=>[Number(m.dataset.x),Number(m.dataset.y)])[0]`);
+    const parentBefore = await snapshot();
+    await openEditor();
+    await action("all");
+    assert.equal(await evaluate(`document.querySelectorAll('#strategyEditor [data-key-frame="0"]').length`),8);
+    const start = await point(4);
+    await change("Frame",60);
+    const centerInFrame = await evaluate(`(()=>{const f=document.querySelector("#strategyEditor iframe");
+      const m=f.contentWindow.strategyBoard.markers[4];m.scrollIntoView({block:"nearest"});
+      const a=f.getBoundingClientRect(),b=m.getBoundingClientRect();return [a.x+b.x+b.width/2,a.y+b.y+b.height/2]})()`);
+    await mouse("mousePressed",...centerInFrame,"left",1);
+    const moved = [centerInFrame[0]+50,centerInFrame[1]+20];
+    await mouse("mouseMoved",...moved,"left",1);
+    await mouse("mouseReleased",...moved,"left");
+    const end = await point(4);
+    assert.notDeepEqual(end,start);
+    assert.equal(await evaluate(`document.querySelectorAll('#strategyEditor [data-key-frame="60"]').length`),1);
+    await change("Frame",30);
+    const half = await point(4);
+    assert.ok(Math.abs(half[0]-(start[0]+end[0])/2)<.02);
+    await change("Time",1);
+    assert.deepEqual(await point(4),end);
+    await change("Frame",120);
+    await action("shiftKeys");
+    assert.equal(await evaluate(`document.querySelectorAll('#strategyEditor [data-key-frame="120"]').length`),1);
+    await action("deleteKeys");
+    await action("undo");
+    await waitFor(`!!document.querySelector('#strategyEditor [data-key-frame="120"]')`);
+    await change("EventType","Death");
+    await change("EventPlayer",4);
+    await change("EventFrame",90);
+    await action("addEvent");
+    await change("Frame",90);
+    assert.equal(await evaluate('document.querySelector("#strategyEditor iframe").contentWindow.strategyBoard.markers[4].classList.contains("is-hidden")'),true);
+    await change("Frame",89);
+    assert.equal(await evaluate('document.querySelector("#strategyEditor iframe").contentWindow.strategyBoard.markers[4].classList.contains("is-hidden")'),false);
+    await action("orient");
+    await change("Name","Verified play");
+    await action("save");
+    assert.equal(await evaluate('JSON.parse(localStorage.getItem("grifmaps.playbook.v1"))[0].board.isVerticalCourt'),true);
+    await action("close");
+    assert.deepEqual(await snapshot(),parentBefore);
+    assert.equal(await evaluate('localStorage.getItem(formationKey)'),named);
+    await send('Browser.close');await closed;
+    await rm(path.join(profile,'DevToolsActivePort'),{force:true});
+    browser=launchBrowser();closed=once(browser,'exit');
+    await openBoard();
+    await openEditor();
+    await action("load");
+    await waitFor('document.getElementById("strategyName")?.value==="Verified play"');
+    await action("restart");
+    await waitFor('Number(document.getElementById("strategyFrame").value)>4');
+    await action("play");
+    await change("Example","Bait & Refrag");
+    await action("example");
+    await waitFor('document.getElementById("strategyName")?.value==="Bait & Refrag"');
+    if (process.env.STRATEGY_SCREENSHOT) {
+      await send('Emulation.setDeviceMetricsOverride',{width:1360,height:1050,deviceScaleFactor:1,mobile:false});
+      await evaluate('document.getElementById("strategyEditor").scrollTop=0');
+      const {data} = await send('Page.captureScreenshot');
+      await writeFile(process.env.STRATEGY_SCREENSHOT,Buffer.from(data,"base64"));
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:845,deviceScaleFactor:1,mobile:true});
+    await waitFor('document.getElementById("strategyEditor").scrollWidth<=document.getElementById("strategyEditor").clientWidth+1');
+    if (process.env.STRATEGY_MOBILE_SCREENSHOT) {
+      await evaluate('document.getElementById("strategyEditor").scrollTop=0');
+      const {data} = await send('Page.captureScreenshot');
+      await writeFile(process.env.STRATEGY_MOBILE_SCREENSHOT,Buffer.from(data,"base64"));
+    }
+    await action("close");
+    console.log("Passed strategy court isolation, eight tracks, drag keyframing, precise interpolation, editing history, event timing, rotation, playbook restart, and mobile layout.");
+  }
   assert.deepEqual(errors,[]);
   console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export, responsive layout, session reload, full browser restart and reset.');
 } finally {

@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>if (window.parent !== window && new URLSearchParams(location.search).has("strategy-court")) document.documentElement.classList.add("strategy-court");</script>
+    <link rel="stylesheet" href="/strategy-editor.css" />
     <title>Grifmaps — Grifball Strategy Board</title>
     <meta name="description" content="Create strategies, save formations, and collaborate with your teammates in real-time private multiplayer lobbies." />
     <meta name="theme-color" content="#0f172a" />
@@ -1819,6 +1821,7 @@ body[data-theme="grifballhub"]::after{
         <button type="button" id="downloadPng">Download PNG</button>
         <button type="button" id="clearCanvas">Clear Drawing</button>
         <button type="button" id="runPlayArrows">Send Players</button>
+        <button type="button" id="openStrategyEditor">Strategy Editor</button>
         
         
 
@@ -1935,6 +1938,7 @@ body[data-theme="grifballhub"]::after{
         </div>
       </div>
     </main>
+    <dialog id="strategyEditor" aria-label="Strategy Editor"></dialog>
     <footer>
       <span>
         Grifmaps 2.1.1 · Made by yLuxe
@@ -2036,6 +2040,8 @@ body[data-theme="grifballhub"]::after{
 
       let mode = "move";
       let multiplayer;
+      const strategyCourt = document.documentElement.classList.contains("strategy-court");
+      let strategyHooks;
       let renderingShared = false;
       let runGeneration = 0;
       let selectedPlayer = null;
@@ -2596,6 +2602,7 @@ body[data-theme="grifballhub"]::after{
       }
 
       function pushHistory(snapshot) {
+        strategyHooks?.changed();
         queueSessionSave();
         if (multiplayer?.active) return;
         history.past.push(snapshot);
@@ -3134,6 +3141,7 @@ body[data-theme="grifballhub"]::after{
           const currentY = parseFloat(activeMarker.dataset.y);
           if (currentX !== dragStartPosition.x || currentY !== dragStartPosition.y) {
             pushHistory(dragStartState);
+            strategyHooks?.moved(markers.indexOf(activeMarker),[currentX,currentY]);
           }
         }
         activeMarker = null;
@@ -4217,7 +4225,7 @@ body[data-theme="grifballhub"]::after{
 
       function queueSessionSave(personal = false) {
         if (multiplayer?.active && personal !== true) { multiplayer.scheduleCapture(); return; }
-        if (!sessionReady) return;
+        if (strategyCourt || !sessionReady) return;
         sessionDirty = true;
         clearTimeout(sessionTimer);
         sessionTimer = setTimeout(flushSession, 300);
@@ -4611,7 +4619,68 @@ body[data-theme="grifballhub"]::after{
       }
 
 
-      restoreSession().then(initializeMultiplayer);
+      function strategySnapshot() {
+        const {drawing,...board} = getCurrentState();
+        return {...board,arena:backgroundSelect.value,drawing:drawing?.toDataURL("image/png") || null};
+      }
+
+      if (strategyCourt) {
+        sessionReady = true;
+        window.strategyBoard = {
+          field,markers,snapshot:strategySnapshot,
+          select: index => selectPlayer(markers[index]),
+          orient: value => applyCourtOrientation(value,false),
+          setMode,
+          clear: () => clearButton.click(),
+          export: () => downloadButton.click(),
+          position: (index,x,y) => positionMarker(markers[index],x,y,false),
+          async load(snapshot,theme) {
+            let drawing = null;
+            if (snapshot.drawing) {
+              const image = await loadImage(snapshot.drawing);
+              drawing = document.createElement("canvas");
+              drawing.width = image.naturalWidth;
+              drawing.height = image.naturalHeight;
+              drawing.getContext("2d").drawImage(image,0,0);
+            }
+            setTheme(theme,true);
+            backgroundSelect.value = snapshot.arena;
+            applyState({...snapshot,drawing});
+            applyBackgroundPreset(snapshot.arena);
+          },
+          arena(value) {
+            backgroundSelect.value = value;
+            applyBackgroundPreset(value);
+          },
+          connect(hooks) {
+            strategyHooks = hooks;
+            for (const [index,marker] of markers.entries()) {
+              marker.addEventListener("pointerdown", () => hooks.selected(index));
+              marker.addEventListener("focus", () => hooks.selected(index));
+            }
+            window.addEventListener("keydown",hooks.keydown,true);
+            new ResizeObserver(hooks.resize).observe(document.querySelector("main"));
+          },
+        };
+      } else {
+        restoreSession().then(initializeMultiplayer);
+        const launch = document.getElementById("openStrategyEditor");
+        launch.onclick = async () => {
+          if (multiplayer?.active) {
+            document.getElementById("multiplayer").open = true;
+            document.getElementById("lobbyStatus").textContent = "Leave the lobby to open the solo Strategy Editor.";
+            return;
+          }
+          launch.disabled = true;
+          try {
+            const {openStrategyEditor} = await import("/strategy-editor.mjs");
+            if (!multiplayer?.active) openStrategyEditor(document.getElementById("strategyEditor"),
+              strategySnapshot(),document.body.dataset.theme);
+          } catch {
+            launch.textContent = "Strategy Editor unavailable · retry";
+          } finally { launch.disabled = false; }
+        };
+      }
     </script>
   </body>
 </html>
