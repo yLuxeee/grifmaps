@@ -37,7 +37,7 @@ export function installMultiplayer(board) {
   let cursorSendTimer, cursorPaintFrame, cursorReady = false, rosterSignature;
   let move, liveFrame, liveTimer, expireLive, lastLiveAt = -Infinity;
   let wantedRevision = -1, blockedRevision = -1;
-  const remoteMoves = new Map(), remoteInk = new Map(), liveSequence = new Map();
+  const remoteMoves = new Map(), nextMoves = new Map(), remoteInk = new Map(), liveSequence = new Map();
   let sequence = 0;
 
 
@@ -167,6 +167,12 @@ export function installMultiplayer(board) {
     for (const [index,preview] of remoteMoves) {
       if (preview.base !== authoritative[`m:${index}:pos`]?.rev || !mayPreview(preview.id)) removeMove(index);
     }
+    for (const [index,next] of nextMoves) {
+      if (next.base <= revision || next.until <= performance.now()) {
+        nextMoves.delete(index);
+        if (next.until > performance.now() && mayPreview(next.id)) showMove(index,next);
+      }
+    }
     let previewsChanged = false;
     for (const [key,preview] of remoteInk) {
       if (Object.hasOwn(authoritative,key) || !mayPreview(preview.id)) {
@@ -274,12 +280,11 @@ export function installMultiplayer(board) {
     if (!mayPreview(id) || packet.court !== authoritative.court?.rev) return;
     const now = performance.now();
     if (Array.isArray(packet.move) && packet.move.length === 3) {
-      const [index,base,point] = packet.move, entry = authoritative[`m:${index}:pos`];
-      if (Number.isInteger(index) && index >= 0 && index < 8 && index !== move?.index &&
-          Number.isSafeInteger(base) && base === entry?.rev && validPoint(point)) {
-        const previous = remoteMoves.get(index);
-        remoteMoves.set(index,{id,base,from:previous?.current || entry.value,point,start:now,until:now+900});
-        animateLive();
+      const [index,base,point] = packet.move;
+      if (Number.isInteger(index) && index >= 0 && index < 8 && Number.isSafeInteger(base) && validPoint(point)) {
+        const preview = {id,base,point,start:now,until:now+900};
+        if (base > revision) nextMoves.set(index,preview);
+        else showMove(index,preview);
       }
     }
     if (Array.isArray(packet.ink) && packet.ink.length === 5) {
@@ -298,6 +303,14 @@ export function installMultiplayer(board) {
         animateLive();
       }
     }
+  }
+
+  function showMove(index,preview) {
+    const entry = authoritative[`m:${index}:pos`];
+    if (index === move?.index || preview.base !== entry?.rev) return;
+    const previous = remoteMoves.get(index);
+    remoteMoves.set(index,{...preview,from:previous?.current || entry.value});
+    animateLive();
   }
 
   function removeMove(index) {
@@ -333,6 +346,7 @@ export function installMultiplayer(board) {
     clearTimeout(liveTimer); liveTimer = null;
     clearTimeout(expireLive);
     cancelAnimationFrame(liveFrame); liveFrame = null;
+    nextMoves.clear();
     for (const index of remoteMoves.keys()) removeMove(index);
     if (remoteInk.size) { remoteInk.clear(); paint(); }
   }
@@ -459,6 +473,12 @@ export function installMultiplayer(board) {
     for (const result of results || []) {
       const edit = edits.get(result.key);
       if (!edit?.record) continue;
+      // A second drag can start while the first drag's final write is in flight.
+      if (move && result.key === `m:${move.index}:pos`) {
+        move.base = result.rev;
+        move.dirty = true;
+        scheduleLive();
+      }
       const changes = edit.record.changes;
       const original = changes.get(result.key);
       changes.set(result.key,{before:original ? original.before : result.previous,after:edit.value,rev:result.rev});
