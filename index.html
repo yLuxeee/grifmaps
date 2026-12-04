@@ -4491,42 +4491,57 @@ body[data-theme="grifballhub"]::after{
         return shared;
       }
 
-      function paintSharedInk(shared) {
-        multiplayerInk = shared;
+      let inkLayer, inkLayerInputs, inkDrafts, committedInk;
+
+      function drawLobbyStrokes(context, strokes) {
+        context.save();
+        context.lineCap = context.lineJoin = "round";
+        for (const stroke of strokes) {
+          if (!stroke?.points) continue;
+          context.strokeStyle = stroke.color;
+          context.lineWidth = Math.max(1,stroke.width * Math.min(canvas.width,canvas.height)/100);
+          context.beginPath();
+          stroke.points.forEach(([x,y],i) => {
+            if (i) context.lineTo(x*canvas.width/100,y*canvas.height/100);
+            else context.moveTo(x*canvas.width/100,y*canvas.height/100);
+          });
+          context.stroke();
+        }
+        context.restore();
+      }
+
+      function paintSharedInk(shared, drafts = {}) {
+        committedInk = shared;
+        inkDrafts = drafts;
+        multiplayerInk = Object.keys(drafts).length ? {...shared,...drafts} : shared;
         if (paintFrame) return;
         paintFrame = requestAnimationFrame(() => {
           paintFrame = null;
           if (!multiplayer?.active || !multiplayerInk) return;
-          const ink = multiplayerInk;
+          const source = committedInk["ink:baseVisible"] ? committedInk["ink:base"] : null;
+          if (source && source !== loadedBaseSource) {
+            const image = new Image();
+            loadedBaseSource = source;
+            loadedBaseImage = image;
+            image.onload = () => { if (multiplayerInk) paintSharedInk(committedInk,inkDrafts); };
+            image.src = source;
+          }
+          const base = source && loadedBaseImage?.complete && loadedBaseImage.naturalWidth ? loadedBaseImage : null;
+          if (inkLayerInputs?.shared !== committedInk || inkLayerInputs?.base !== base ||
+              inkLayer.width !== canvas.width || inkLayer.height !== canvas.height) {
+            inkLayer ||= document.createElement("canvas");
+            inkLayer.width = canvas.width;
+            inkLayer.height = canvas.height;
+            const layer = inkLayer.getContext("2d");
+            if (base) layer.drawImage(base,0,0,canvas.width,canvas.height);
+            const strokes = Object.keys(committedInk).filter(key => key.startsWith("ink:")).sort()
+              .map(key => committedInk[key]);
+            drawLobbyStrokes(layer,strokes);
+            inkLayerInputs = {shared:committedInk,base};
+          }
           ctx.clearRect(0,0,canvas.width,canvas.height);
-          const source = ink["ink:base"];
-          if (source && ink["ink:baseVisible"]) {
-            if (source !== loadedBaseSource) {
-              const image = new Image();
-              loadedBaseSource = source;
-              loadedBaseImage = image;
-              image.onload = () => { if (multiplayerInk) paintSharedInk(multiplayerInk); };
-              image.src = source;
-            }
-            if (loadedBaseImage.complete && loadedBaseImage.naturalWidth) {
-              ctx.drawImage(loadedBaseImage,0,0,canvas.width,canvas.height);
-            }
-          }
-          ctx.save();
-          ctx.lineCap = ctx.lineJoin = "round";
-          for (const key of Object.keys(ink).filter(key => key.startsWith("ink:")).sort()) {
-            const stroke = ink[key];
-            if (!stroke?.points) continue;
-            ctx.strokeStyle = stroke.color;
-            ctx.lineWidth = Math.max(1,stroke.width * Math.min(canvas.width,canvas.height)/100);
-            ctx.beginPath();
-            stroke.points.forEach(([x,y],i) => {
-              if (i) ctx.lineTo(x*canvas.width/100,y*canvas.height/100);
-              else ctx.moveTo(x*canvas.width/100,y*canvas.height/100);
-            });
-            ctx.stroke();
-          }
-          ctx.restore();
+          ctx.drawImage(inkLayer,0,0);
+          drawLobbyStrokes(ctx,Object.keys(inkDrafts).sort().map(key => inkDrafts[key]));
           drawingDirty = true;
         });
       }
@@ -4648,6 +4663,7 @@ body[data-theme="grifballhub"]::after{
               selected:selectedPlayer,quiz:quizModeToggle?.getAttribute("aria-pressed") === "true"}),
             restore: snapshot => {
               multiplayerInk = null;
+              committedInk = inkDrafts = inkLayer = inkLayerInputs = null;
               loadedBaseImage = loadedBaseSource = null;
               backgroundSelect.value = snapshot.arena;
               applyBackgroundPreset(snapshot.arena);

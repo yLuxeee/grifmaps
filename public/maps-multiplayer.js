@@ -338,10 +338,10 @@ export function installMultiplayer(board) {
   }
 
   function paint() {
-    const ink = {...displayed};
+    const ink = {};
     for (const [key,entry] of remoteInk) ink[key] = entry;
     if (stroke?.live) ink[stroke.key] = stroke;
-    board.paint(ink);
+    board.paint(displayed,ink);
   }
 
   function render() {
