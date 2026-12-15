@@ -1,5 +1,5 @@
 import {FPS,clip} from "./strategy-model.mjs";
-import {source,example,before,describe,project,sigma,toStrategy} from "./replay-model.mjs";
+import {source,example,before,describe,playerLabel,project,sigma,toStrategy} from "./replay-model.mjs";
 import {paintReplay,color} from "./replay-paint.mjs";
 import {gifMenu,installGifExport} from "./strategy-gif.mjs";
 import {openStrategyEditor} from "./strategy-editor.mjs";
@@ -20,10 +20,10 @@ const menu=`
       <input hidden type="file" id="rpFile" accept=".json,application/json">
     </form>
     <details id="rpHelp"><summary>Supported sources</summary>
-      <p>Open a public LateLeague AGLA Sigma game or a decoded libfilmshell JSON file. Files stay on this device. A Halo ID or HaloQuery link needs the corresponding AGLA series URL below. Season 10 Pro games 013–015 are linked here already. Direct Theater access requires Halo authorization.</p>
+      <p>Paste a LateLeague Sigma link or open a local replay JSON. For a Halo ID or HaloQuery link, add the matching series below unless it’s AGLA 013–015.</p>
       <input id="rpSeries" placeholder="Matching AGLA series URL" aria-label="Matching AGLA series URL">
     </details>
-    <output id="rpStatus" role="status">Try the recorded Sigma Stadium game from LateLeague, or open your own match.</output>
+    <output id="rpStatus" role="status"></output>
     <div id="rpStudio" hidden>
       <div class="rp-layout">
         <div class="rp-stage">
@@ -51,7 +51,7 @@ const menu=`
       <div class="strategy-toolbar">
         ${button("Draw","Draw")}${button("Clear","Clear ink")}${button("Rotate","Vertical court")}
         ${check("Ink","Ink",true)}${check("Names","Names",true)}${check("Paths","2s trails",true)}${check("Runner","Carrier trail")}${check("Events","Events",true)}
-        ${check("Heat","Player heatmap")}${check("Debug","Calibration grid")}${check("Locations","Death sites")}${check("Spacing","Team spacing")}
+        ${check("Locations","Death sites")}${check("Spacing","Team spacing")}
       </div>
       <div class="strategy-toolbar strategy-card">
         <label>From (s) <input id="rpFrom" type="number" step=".001"></label>${button("In","Set in")}
@@ -60,12 +60,13 @@ const menu=`
         <button data-action="gifSettings" aria-expanded="false">Export GIF</button>${button("Convert","Convert to Strategy")}
       </div>
       ${gifMenu.replace("> Callouts","> Events").replace("> Paths","> Trails")}
-      <details class="strategy-card"><summary>Orthographic Sigma · provisional raw-coordinate fit</summary>
+      <details class="strategy-card"><summary>Advanced settings</summary>
+        ${check("Debug","Calibration grid")}<small id="rpSource"></small>
         <p>Background geometry is measured in the Blender scene. Raw replay scale and scoring volumes remain estimated. Yellow points are visual plates, not verified Halo objectives. Adjust the fit for each Forge version. Distances are relative to fitted length.</p>
         <div class="strategy-toolbar">${Object.entries(calibrationFields).map(([id,title])=>'<label>'+title+' <input id="rp'+id+'" type="number" value="'+sigma[id]+'"></label>').join("")}
         ${check("Flip","Invert across width")}${button("Reset","Reset fit")}</div>
       </details>
-      <small>Film clock · 60 display frames/s, interpolated between samples. Thrust availability unknown. PNG uses visible layers. GIF and strategy clips up to 60 s. The heatmap shows sample density over the whole match and is for on-screen analysis only.</small>
+      <small>Interpolated playback · GIF and strategy clips up to 60 s</small>
     </div>
   </div>`;
 
@@ -78,7 +79,7 @@ export function openReplay(dialog,ordinary,theme) {
   const status=text=>get("Status").textContent=text;
   const iframe=dialog.querySelector("iframe");
   const view={calibration:{...sigma},vertical:false,selected:0,compare:4};
-  let board,model,ms,layer,heat,raf,playing=false,drawing=false,worker,request,converted;
+  let board,model,ms,layer,raf,playing=false,drawing=false,worker,request,converted;
   const ready=new Promise(resolve=>iframe.onload=()=>{
     board=iframe.contentWindow.strategyBoard;
     resolve();
@@ -143,41 +144,21 @@ export function openReplay(dialog,ordinary,theme) {
   function fit() {
     if (!layer||!iframe.isConnected) return;
     iframe.style.height=Math.ceil(iframe.contentDocument.querySelector("main").getBoundingClientRect().height)+2+"px";
-    for (const canvas of [layer,heat]) {
-      canvas.width=board.field.clientWidth*2;canvas.height=board.field.clientHeight*2;
-      canvas.getContext("2d").scale(2,2);
-    }
-    density();paint();
-  }
-  function density() {
-    const ctx=heat.getContext("2d"),w=heat.width/2,h=heat.height/2;
-    ctx.clearRect(0,0,w,h);
-    if (!get("Heat").checked) return;
-    const bins=new Uint32Array(32*24);
-    for (const p of model.tracks[view.selected]) {
-      const [x,y]=project(p.x,p.y,view.calibration,view.vertical);
-      if(x>=0&&y>=0&&x<100&&y<100) bins[Math.floor(x*.32)+32*Math.floor(y*.24)]++;
-    }
-    const peak=Math.max(1,...bins);
-    bins.forEach((n,i)=>{
-      if(!n) return;
-      ctx.fillStyle="rgba(255,100,0,"+Math.pow(n/peak,.65)*.75+")";
-      ctx.fillRect((i%32)*w/32,Math.floor(i/32)*h/24,w/32,h/24);
-    });
+    layer.width=board.field.clientWidth*2;layer.height=board.field.clientHeight*2;
+    layer.getContext("2d").scale(2,2);
+    paint();
   }
   function select(i) {
     view.selected=i;
-    [...get("Roster").children].forEach((b,j)=>b.setAttribute("aria-pressed",j===i));
-    density();paint();
+    [...get("Roster").children].forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.track)===i));
+    paint();
   }
   function initCourt() {
     const doc=iframe.contentDocument;
     doc.documentElement.classList.add("replay-court");
-    layer=doc.createElement("canvas");heat=doc.createElement("canvas");
-    for(const canvas of [heat,layer]) {
-      canvas.style.cssText="inset:0;width:100%;height:100%;pointer-events:none;z-index:4";
-      board.field.append(canvas);
-    }
+    layer=doc.createElement("canvas");
+    layer.style.cssText="inset:0;width:100%;height:100%;pointer-events:none;z-index:4";
+    board.field.append(layer);
     board.connect({changed(){},selected(){},moved(){},keydown,resize:fit});
     board.field.addEventListener("pointerdown",e=>{
       if (drawing) return;
@@ -205,11 +186,12 @@ export function openReplay(dialog,ordinary,theme) {
       fieldPoints:[{x:3.0494,y:50},{x:97.0163,y:50}],
       markers:model.names.map((label,i)=>({x:50,y:50,label,hidden:false,rotation:0,highlight:false,thrust:false,color:color(i)}))},theme);
     setDraw(false);
-    get("Roster").replaceChildren(...model.names.map((name,i)=>{
+    const order=[4,5,6,7,0,1,2,3];
+    get("Roster").replaceChildren(...order.map(i=>{
       const b=document.createElement("button");b.type="button";b.style.borderLeft="4px solid "+color(i);
-      b.textContent=(i%4+1)+" "+name;b.title=name;b.onclick=()=>select(i);return b;
+      b.dataset.track=i;b.textContent=playerLabel(model,i);b.title=b.textContent;b.onclick=()=>select(i);return b;
     }));
-    options(get("Compare"),model.names);get("Compare").value=4;
+    get("Compare").replaceChildren(...order.map(i=>new Option(playerLabel(model,i),i)));get("Compare").value=4;
     options(get("Event"),["Jump to event…",...model.events.map(e=>clock(e.ms)+" · "+describe(model,e))]);
     const rounds=model.events.filter(e=>e.kind==="Round start"||e.kind==="Round observed");
     get("Round").hidden=!rounds.length;
@@ -240,7 +222,9 @@ export function openReplay(dialog,ordinary,theme) {
     }
     get("From").value=model.start/1000;get("To").value=Math.min(model.end,model.start+5000)/1000;
     reset();fit();select(0);gif.refresh();
-    status(model.map+" · "+model.count.toLocaleString()+" samples · "+model.carries.length+" carries"+(model.id?" · "+model.id:"")+(model.asset?" · Map "+model.asset:"")+(model.version?" · Version "+model.version:""));
+    get("Runner").disabled=!model.carries.length;
+    get("Source").textContent=[model.id,model.asset,model.version,model.count.toLocaleString()+" samples"].filter(Boolean).join(" · ");
+    status(model.map+" · Estimated positions · "+(model.carries.length?model.carries.length+" carries"+(model.possessionKnown?"":" (partial)"):"Possession unavailable"));
   }
   let last;
   function settings() {
@@ -252,7 +236,7 @@ export function openReplay(dialog,ordinary,theme) {
     ctx.clearRect(0,0,w,h);
     last=paintReplay(ctx,w,h,view,ms,settings());
     const p=last.players[view.selected];
-    get("Focus").textContent=model.names[view.selected]+" · "+(!p?"no sample":p.recorded?"recorded":"interpolated")+
+    get("Focus").textContent=playerLabel(model,view.selected)+" · "+(!p?"no sample":p.recorded?"recorded":"interpolated")+
       (last.distance==null?"":" · "+last.distance.toFixed(1)+"% of length");
     if(view.spacing) {
       const means=[0,4].map(base=>{
@@ -268,7 +252,7 @@ export function openReplay(dialog,ordinary,theme) {
     let timing="";
     if(recent?.previousKill!=null) timing=" · "+(recent.previousKill/1000).toFixed(3)+"s since victim’s last kill";
     if(recent?.interval!=null) timing=" · "+(recent.interval/1000).toFixed(3)+"s since prior swing";
-    get("Feed").textContent=(current>=0?"Carrier · "+model.names[current]:"No recorded carrier")+
+    get("Feed").textContent=(current>=0?"Carrier · "+playerLabel(model,current):model.possessionKnown?"No carrier":"Possession unavailable")+
       (last.event?" | "+clock(last.event.ms)+" "+describe(model,last.event)+timing:"");
     get("Scrub").value=ms;
     if(document.activeElement!==get("Time"))get("Time").value=(ms/1000).toFixed(3);
@@ -314,7 +298,7 @@ export function openReplay(dialog,ordinary,theme) {
   get("Time").onchange=e=>seek(e.target.valueAsNumber*1000);
   get("Event").onchange=e=>{const event=model.events[e.target.value-1];if(event)seek(event.ms);e.target.value=0;};
   get("Compare").onchange=e=>{view.compare=Number(e.target.value);paint();};
-  for (const id of ["Debug","Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events","Heat","Flip",...Object.keys(calibrationFields)])
+  for (const id of ["Debug","Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events","Flip",...Object.keys(calibrationFields)])
     get(id).onchange=update;
   function update() {
     for(const key of Object.keys(calibrationFields)) {
@@ -328,7 +312,7 @@ export function openReplay(dialog,ordinary,theme) {
     get("SpacingReadout").hidden=!view.spacing;
     iframe.contentDocument.getElementById("drawingCanvas").style.visibility=get("Ink").checked?"visible":"hidden";
     view.distance=get("Distance").checked;view.runner=get("Runner").checked;view.locations=get("Locations").checked;
-    density();paint();
+    paint();
   }
   function reset() {
     for(const id of Object.keys(calibrationFields))get(id).value=sigma[id];

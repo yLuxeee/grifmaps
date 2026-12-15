@@ -66,7 +66,9 @@
 #strategyEditor .strategy-gif progress {width:9rem;accent-color:var(--toolbar-text)}
 .replay-court .field.vertical-court:has(.sigma-art:not([hidden])) {width:min(100%,400px)!important;aspect-ratio:1/1.37;height:auto!important;min-height:0!important}
 .replay-court .field .marker,.replay-court .court-head {display:none!important}
-.replay-court .field:has(.sigma-art:not([hidden])):not(.vertical-court) {width:min(100%,740px)!important}
+.replay-court .field.rectified-court:not(.vertical-court) {width:min(100%,760px)!important;max-width:100%;margin-inline:auto}
+#strategyEditor.match-replay #rpSource {display:block;margin-top:.4rem}
+#strategyEditor.match-replay #rpStatus:empty {display:none}
 #strategyEditor.match-replay {font-size:14px}
 #strategyEditor.match-replay h2 small {font-size:12px;font-weight:500;opacity:.78}
 #strategyEditor.match-replay :is(#rpStudio,.rp-stage,.rp-layout) {min-width:0;display:grid;gap:.65rem;align-content:start}

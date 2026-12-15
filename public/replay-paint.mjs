@@ -1,4 +1,4 @@
-import {atTime,project,trail,describe,before,sample} from "./replay-model.mjs";
+import {atTime,project,trail,describe,before,sample,numberFor} from "./replay-model.mjs";
 
 export const color=i=>i<4?"#ef4444":"#3b82f6";
 export function paintReplay(ctx,width,height,view,ms,options) {
@@ -64,8 +64,7 @@ export function paintReplay(ctx,width,height,view,ms,options) {
     }
     if(selected===i) circle(x,y,radius+3,"#17293b","#fff");
     circle(x,y,radius,ink,"white");
-    ctx.fillStyle="white";ctx.fillText(String(i%4+1),x,y);
-    if(options.callouts && state.carrier===i) circle(x+radius*.85,y-radius*.75,radius*.55,"#f2a51e","#fff");
+    ctx.fillStyle="white";ctx.fillText(String(numberFor(i)),x,y);
     if(options.names) labels.push({i,x,y,w:ctx.measureText(model.names[i]).width+10});
   });
   const used=[];
@@ -79,6 +78,11 @@ export function paintReplay(ctx,width,height,view,ms,options) {
       ctx.strokeStyle=color(i);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(pos,row);ctx.stroke();
     }
     label(model.names[i],pos,row,i<4?"#781b27ed":"#123979ed");
+  }
+  const carrier=state.players[state.carrier];
+  if(carrier){
+    const [x,y]=xy(carrier);
+    circle(x+radius*.85,y-radius*.75,radius*.55,"#ffda35","#382908");
   }
   if(options.callouts&&state.event&&ms-state.event.ms<1500) label(describe(model,state.event),vertical?0:width/2,12,"#0c1c34ed");
   if(options.watermark) label("grif.lol",width-30,height-12,"#0c1c34ed");

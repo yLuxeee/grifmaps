@@ -40,12 +40,43 @@ export function project(x,y,c,vertical=false) {
 
 const validTime=n=>Number.isFinite(n)&&n>=0&&n<=14400000;
 const tickMs=t=>Math.round(t*1000/FPS);
-function filmData(data) {
-  const roster=data.players.map(p=>{
+// Tracks stay red-first. Only presentation is blue-first.
+export const numberFor=i=>i<4?i+5:i-3;
+export const playerLabel=(model,i)=>model.names[i]?numberFor(i)+" · "+model.names[i]:"";
+
+// OpenSpartan libfilmshell's item catalogue identifies 523b4648 as Generic Ball.
+// A pickup alone has no duration. Require the matching equipped slot and a
+// recorded endpoint. Never treat a gap in movement as a drop or score.
+function filmCarries(data,ids) {
+  const pickups=(data.events||[]).filter(({event:e})=>e.type==="pickup"&&e.item==="523b4648")
+    .sort((a,b)=>a.tick-b.tick);
+  if(!pickups.length) return {};
+  const carries=[];
+  for(const [i,{tick,event:{player}}] of pickups.entries()){
+    const state=data.player_states?.[player];
+    if(!ids.has(player)||!state?.held||!state.weapons) continue;
+    const slot=state.held.findLast(h=>h.tick<=tick)?.slot;
+    if(slot==null||!state.weapons.some(w=>w.tick===tick&&w.slot===slot&&w.weapon==="523b4648")) continue;
+    const end=Math.min(
+      state.weapons.find(w=>w.tick>tick&&w.slot===slot&&w.weapon!=="523b4648")?.tick??Infinity,
+      state.held.find(h=>h.tick>tick&&h.slot!==slot)?.tick??Infinity,
+      data.lives.find(l=>l.player===player&&l.death>tick)?.death??Infinity,
+      pickups[i+1]?.tick??Infinity);
+    if(Number.isFinite(end)&&end>tick) carries.push({playerId:player,start:tickMs(tick),end:tickMs(end)});
+  }
+  return {carries,partialPossession:carries.length!==pickups.length};
+}
+export function filmData(data) {
+  const active=new Set(data.lives.filter(l=>l.samples?.length).map(l=>l.player));
+  const playing=data.players.filter(p=>active.has(p.id));
+  const starters=playing.filter(p=>p.present_at_start===true);
+  const selected=playing.length>8 && starters.length===8 ? starters : playing;
+  const ids=new Set(selected.map(p=>p.id));
+  const roster=selected.map(p=>{
     if (p.teams?.some(t=>t.team!==p.team)) throw Error("Team changes are not supported.");
     return {id:p.id,name:p.kind?.human?.gamertag||p.kind?.bot?.name,team:p.team};
   });
-  const lives=data.lives.filter(l=>l.player!=null && l.samples?.length).map(l=>({
+  const lives=data.lives.filter(l=>ids.has(l.player) && l.samples?.length).map(l=>({
     playerId:l.player,points:l.samples.map(s=>[tickMs(s.tick),...s.raw,s.yaw])
   }));
   const events=[];
@@ -61,7 +92,8 @@ function filmData(data) {
     if(Number.isSafeInteger(round)&&round>=0&&!rounds.has(round)) rounds.set(round,tickMs(tick));
   }
   for(const [number,ms] of rounds) events.push({ms,kind:"Round observed",number:number+1});
-  return {map:"Local film · check Sigma fit",asset:data.header?.map_asset_id,version:data.header?.map_version_id,roster,lives,events};
+  const omitted=playing.length-selected.length;
+  return {map:omitted?"Starters only · "+omitted+" late "+(omitted===1?"joiner":"joiners")+" omitted":"Local film",asset:data.header?.map_asset_id,version:data.header?.map_version_id,roster,lives,events,...filmCarries(data,ids)};
 }
 
 export function decode(input) {
@@ -92,18 +124,32 @@ export function decode(input) {
   }
   if (end-start<1000) throw Error("Too little recorded movement.");
   const events=[],carries=[];
-  for (const c of data.carries||[]) {
+  for (const c of Array.isArray(data.carries)?data.carries:[]) {
+    if(!c) continue;
     const player=lookup(c.playerId);
     if (player<0||!validTime(c.start)||!validTime(c.end)||c.end<=c.start) continue;
     carries.push({player,start:c.start,end:c.end});
-    events.push({ms:c.start,player,kind:"Carry begins"},{ms:c.end,player,kind:"Carry ends"});
   }
   for (const e of data.events||[]) {
     const player=lookup(e.playerId),killer=lookup(e.killer);
     if (validTime(e.ms)&&["Kill","Goal","Round start","Round observed","Round end","Dash","Melee","Hammer swing","Respawn"].includes(e.kind) &&
         (player>=0||e.kind.startsWith("Round"))) events.push({ms:e.ms,kind:e.kind,player,killer,number:Number.isSafeInteger(e.number)?e.number:null});
   }
-  if (events.length>20000) throw Error("Too many events.");
+  if (events.length+2*carries.length>20000) throw Error("Too many events.");
+  carries.sort((a,b)=>a.start-b.start);
+  const stops=tracks.map(()=>[]);
+  for(const e of events){
+    if(e.kind==="Kill") stops[e.player].push(e.ms);
+    if(["Goal","Round start","Round end"].includes(e.kind)) for(const times of stops) times.push(e.ms);
+  }
+  for(const times of stops) times.sort((a,b)=>a-b);
+  for(const [i,c] of carries.entries()){
+    const times=stops[c.player];
+    const stop=times.find(ms=>ms>c.start);
+    c.end=Math.min(c.end,stop??Infinity,carries[i+1]?.start??Infinity);
+    if(c.end<=c.start) throw Error("Conflicting ball pickups at the same timestamp.");
+    events.push({ms:c.start,player:c.player,kind:"Carry begins"},{ms:c.end,player:c.player,kind:"Carry ends"});
+  }
   const ordered=events.filter(e=>e.ms>=start&&e.ms<=end).sort((a,b)=>a.ms-b.ms);
   const kills=new Map(),swings=new Map();
   for(const e of ordered) {
@@ -117,7 +163,8 @@ export function decode(input) {
     }
   }
   return {asset:uuid.test(data.asset)?data.asset:null,version:uuid.test(data.version)?data.version:null,id:uuid.test(data.id)?data.id:null,map:String(data.map||"Local replay").slice(0,64),names,tracks,start,end,count,
-    events:ordered,carries:carries.sort((a,b)=>a.start-b.start)};
+    possessionKnown:!data.partialPossession&&carries.length>0&&carries.length===data.carries.length,
+    events:ordered,carries};
 }
 
 // Last sample at or before the requested time. Never connect lives or bridge packet loss.
@@ -158,9 +205,9 @@ export function trail(track,p) {
 }
 export function describe(m,e) {
   if (!e) return "";
-  const who=m.names[e.player]||"";
+  const who=playerLabel(m,e.player);
   if(e.kind==="Round observed") return "Round "+e.number+" · first scoreboard update";
-  if(e.kind==="Kill") return e.killer>=0?m.names[e.killer]+" → "+who:who+" died";
+  if(e.kind==="Kill") return e.killer>=0?playerLabel(m,e.killer)+" → "+who:who+" died";
   return [who,e.kind].filter(Boolean).join(" · ");
 }
 

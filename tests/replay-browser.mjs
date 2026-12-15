@@ -20,12 +20,42 @@ export async function replayCheck({evaluate,send,errors}) {
   await evaluate('openReplay.click()');
   await wait('document.querySelector("#rpExample")');
   const started=Date.now();
+  async function checkControls(){
+    assert.deepEqual(await evaluate('[...rpRoster.children].map(b=>Number(b.textContent[0]))'),[1,2,3,4,5,6,7,8]);
+    assert.deepEqual(await evaluate('[...rpCompare.options].map(o=>Number(o.value))'),[4,5,6,7,0,1,2,3]);
+    assert.ok(await evaluate('!document.querySelector("#rpHeat")&&!rpDebug.closest("details").open'));
+    await evaluate('rpDebug.closest("details").open=true;rpDebug.click();rpDebug.click();rpDebug.closest("details").open=false;rpRoster.children[0].click()');
+    assert.ok(await evaluate('rpFocus.textContent.startsWith("1 · ")'));
+    await evaluate('rpRoster.children[4].click()');
+  }
+  if(process.env.REPLAY_FILE){
+    const {root}=await send("DOM.getDocument");
+    const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"#rpFile"});
+    await send("DOM.setFileInputFiles",{nodeId,files:[path.resolve(process.env.REPLAY_FILE)]});
+    await wait('document.querySelectorAll("#rpRoster button").length===8 && rpClock.value');
+    console.log("Local film load",Date.now()-started,await evaluate("rpStatus.value"));
+    await checkControls();
+    await evaluate("rpPlay.click()");
+    const initial=await evaluate("rpClock.value");
+    await wait("rpClock.value!=="+JSON.stringify(initial));
+    await evaluate("rpPlay.click();rpTime.value=32;rpTime.onchange({target:rpTime})");
+    await new Promise(r=>setTimeout(r,500));
+    await shot("Film.png");
+    await evaluate('document.querySelector("[data-action=gifSettings]").click();gifDownload.click()');
+    await wait('gifStatus.value.includes("100%")');
+    console.log("Film GIF",await evaluate("gifStatus.value"));
+    await new Promise(r=>setTimeout(r,500));
+    assert.equal(await evaluate("JSON.stringify(localStorage)"),original);
+    assert.deepEqual(errors,[]);
+    return;
+  }
   await evaluate('rpLink.value="https://haloquery.com/matches/00c8ea66-ab74-41fa-be58-e7d27bc7a268";rpForm.requestSubmit()');
   await wait('rpStatus.value.includes("ID recognized")');
   await evaluate('rpExample.click()');
   await wait('document.querySelectorAll("#rpRoster button").length===8 && rpClock.value');
   console.log("load",Date.now()-started,await evaluate('[rpStatus.value,rpClock.value,rpEvent.options.length]'));
-  assert.match(await evaluate("rpStatus.value"),/47f5557a/);
+  await checkControls();
+  assert.match(await evaluate("rpSource.textContent"),/47f5557a/);
   await evaluate('rpTime.value=34.2;rpTime.onchange({target:rpTime})');
   assert.match(await evaluate('rpFeed.value'),/Hells Angel cx/);
   await shot("Replay.png");
@@ -40,14 +70,14 @@ export async function replayCheck({evaluate,send,errors}) {
   await wait('rpTime.valueAsNumber>34.5');
   await evaluate('rpPlay.click();rpPrev.click();rpNext.click();rpJumps.children[1].click()');
   assert.equal(await evaluate("rpTime.valueAsNumber"),40.35);
-  await evaluate('rpHeat.click();rpDistance.click();rpRotate.click()');
+  await evaluate('rpDistance.click();rpRotate.click()');
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await new Promise(r=>setTimeout(r,400));
   await shot("Replay-mobile.png");
   assert.ok(await evaluate('(()=>{const f=strategyEditor.querySelector("iframe").contentWindow.strategyBoard.field;return Math.abs(f.clientHeight/f.clientWidth-30.172096/22.652999)<.02})()'));
   assert.ok(await evaluate('strategyEditor.scrollWidth<=strategyEditor.clientWidth+1'));
   await send("Emulation.setDeviceMetricsOverride",{width:1360,height:900,deviceScaleFactor:1,mobile:false});
-  await evaluate('rpRotate.click();rpHeat.click();rpDistance.click();document.querySelector("[data-action=gifSettings]").click();gifDownload.click()');
+  await evaluate('rpRotate.click();rpDistance.click();document.querySelector("[data-action=gifSettings]").click();gifDownload.click()');
   await wait('gifStatus.value.includes("100%")');
   console.log("GIF",await evaluate("gifStatus.value"));
   await evaluate('rpConvert.click()');
