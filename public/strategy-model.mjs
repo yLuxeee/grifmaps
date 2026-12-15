@@ -1,7 +1,7 @@
 export const FPS = 60;
 export const LIMIT = 60 * FPS;
 export const EASES = ["Linear", "Smooth", "Hold"];
-export const EVENTS = ["Hammer swing", "Thrust", "Death", "Respawn", "Ball pickup", "Ball drop", "Score", "Custom event", "Callout"];
+export const EVENTS = ["Hammer swing", "Thrust", "Death", "Respawn", "Ball pickup", "Ball drop", "Score", "Custom event", "Callout", "Carry end", "Track gap", "Track return"];
 export const clip = (n, min, max) => Math.min(max, Math.max(min, n));
 
 export function makeStrategy(board, name = "Untitled strategy") {
@@ -40,13 +40,14 @@ export function sampleFrame(strategy, frame) {
     if (event.frame > frame) break;
     const active = frame-event.frame < FPS;
     const index = event.player;
+    if (event.type === "Track gap" || event.type === "Track return") hidden[index] = event.type === "Track gap";
     if (event.type === "Death" || event.type === "Respawn") hidden[index] = event.type === "Death";
     if (event.type === "Ball pickup") { carrier = index; looseBall = null; }
     if (event.type === "Ball drop") {
       carrier = null;
       looseBall = positionAt(strategy.board.markers[index],strategy.tracks[index],event.frame);
     }
-    if (event.type === "Score") { carrier = null; looseBall = null; }
+    if (event.type === "Score" || event.type === "Carry end") { carrier = null; looseBall = null; }
     if (active && ["Hammer swing","Thrust","Respawn"].includes(event.type)) pulses[index] = event.type;
     if (frame-event.frame < FPS*2 && ["Custom event","Callout","Score"].includes(event.type)) caption = event;
   }

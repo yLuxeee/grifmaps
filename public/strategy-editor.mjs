@@ -14,7 +14,7 @@ const team = i => i < 4 ? "#ef4444" : "#3b82f6";
 const stamp = frame => (frame/FPS).toFixed(3);
 const clone = structuredClone;
 
-export function openStrategyEditor(dialog, ordinary, theme) {
+export function openStrategyEditor(dialog, ordinary, theme, imported) {
   if (dialog.open) return;
   const tracks = Array.from({length:8},(_,i) => `<div class="strategy-track" data-track="${i}" style="--key-color:${team(i)};--track-tint:${team(i)}44"><button class="track-label" type="button" data-player="${i}"></button></div>`).join("");
   dialog.innerHTML = `
@@ -127,7 +127,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
   const status = message => { const output = get("Status"); if (output) output.textContent = message; };
   const eventList = dialog.querySelector(".strategy-event-list");
   const defaults = clone(ordinary);
-  let board, guides, ball, current = makeStrategy(defaults);
+  let board, guides, ball, current = imported || makeStrategy(defaults);
   let selected = 0, frame = 0, drafts = new Map(), selectedKeys = new Set(), eventId = null, clipboard = [];
   let history = [], future = [], raf = null, dirty = false, loading = true;
   let library = [];
@@ -712,7 +712,7 @@ export function openStrategyEditor(dialog, ordinary, theme) {
       },
       changed:()=>{if (!loading) dirty=true;},
     });
-    try { await load(current); }
+    try { await load(current); dirty=Boolean(imported); }
     catch {status("The strategy court could not load.");}
   };
   updateLibrary();

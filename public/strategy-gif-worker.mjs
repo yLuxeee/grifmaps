@@ -2,6 +2,8 @@ import {sampleFrame,captionFor} from "./strategy-model.mjs";
 import {gifFrames} from "./strategy-gif-timing.mjs";
 import {GIFEncoder,quantize,nearestColorIndex} from "./vendor/gifenc-1.0.3.mjs";
 
+import {paintReplay} from "./replay-paint.mjs";
+
 const BOLT = new Path2D("M12 0 3 12h6l-2 8 11-13h-7z");
 const CREAM = "#ffe077", AQUA = "#64e8fa";
 const hex = value => {
@@ -202,11 +204,14 @@ self.onmessage = ({data:{setup,strategy,settings}}) => {
     }
     const frames=gifFrames(settings.start,settings.end,settings.fps);
     for (const [i,{frame,delay}] of frames.entries()) {
-      const state=sampleFrame(strategy,frame);
-      const caption=captionFor(strategy,state,settings.callouts);
-      const next=JSON.stringify([state.points,state.hidden,state.pulses,state.ball,caption]);
+      const state=strategy.replay ? null : sampleFrame(strategy,frame);
+      const caption=state ? captionFor(strategy,state,settings.callouts) : "";
+      const next=state ? JSON.stringify([state.points,state.hidden,state.pulses,state.ball,caption]) : frame;
       if (next!==signature) {
-        drawFrame(ctx,setup,strategy,state,settings,caption);
+        if(strategy.replay) {
+          ctx.drawImage(setup.background,0,0,setup.width,setup.height);
+          paintReplay(ctx,setup.width,setup.height,strategy.replay,strategy.startMs+frame*1000/60,settings);
+        } else drawFrame(ctx,setup,strategy,state,settings,caption);
         const pixels=ctx.getImageData(0,0,width,height).data;
         if (!colors) colors=framePalette(pixels,setup.palette);
         const area=bounds(previous,pixels,width,height);

@@ -1822,6 +1822,7 @@ body[data-theme="grifballhub"]::after{
         <button type="button" id="clearCanvas">Clear Drawing</button>
         <button type="button" id="runPlayArrows">Send Players</button>
         <button type="button" id="openStrategyEditor">Strategy Editor</button>
+        <button type="button" id="openReplay">Match Replay</button>
         
         
 
@@ -4096,7 +4097,7 @@ body[data-theme="grifballhub"]::after{
         }
       }
       window.addEventListener("keydown", event => {
-        if (!sessionReady || renameDialog.open || event.altKey || event.target.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        if (document.getElementById("strategyEditor").open || !sessionReady || renameDialog.open || event.altKey || event.target.closest?.("input,textarea,select,[contenteditable=true]")) return;
         const combo = (event.ctrlKey || event.metaKey ? "Mod+" : "") +
           (event.shiftKey && (event.ctrlKey || event.metaKey) ? "Shift+" : "") + event.key.toUpperCase();
         const binding = keys.find(([,key]) => key === combo);
@@ -4699,6 +4700,20 @@ body[data-theme="grifballhub"]::after{
         };
       } else {
         restoreSession().then(initializeMultiplayer);
+        const replay = document.getElementById("openReplay");
+        replay.onclick = async () => {
+          if (multiplayer?.active) {
+            document.getElementById("multiplayer").open = true;
+            document.getElementById("lobbyStatus").textContent = "Leave the lobby to open Match Replay.";
+            return;
+          }
+          replay.disabled = true;
+          try {
+            const {openReplay} = await import("/match-replay.mjs");
+            if (!multiplayer?.active) openReplay(document.getElementById("strategyEditor"),strategySnapshot(),document.body.dataset.theme);
+          } catch { replay.textContent = "Replay unavailable · retry"; }
+          finally { replay.disabled = false; }
+        };
         const launch = document.getElementById("openStrategyEditor");
         launch.onclick = async () => {
           if (multiplayer?.active) {

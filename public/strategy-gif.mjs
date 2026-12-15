@@ -26,7 +26,7 @@ export const gifMenu = `
     <small id="gifEstimate"></small>
   </section>`;
 
-export function installGifExport(dialog,{getBoard,getStrategy,pause}) {
+export function installGifExport(dialog,{getBoard,getStrategy,pause,range}) {
   const get = id => dialog.querySelector("#gif"+id);
   const panel=dialog.querySelector("#strategyGif");
   const toggle=dialog.querySelector('[data-action="gifSettings"]');
@@ -38,7 +38,7 @@ export function installGifExport(dialog,{getBoard,getStrategy,pause}) {
     const custom=get("Range").value==="custom", frames=getStrategy().frames;
     const start=custom ? Number(get("Start").value) : 0;
     const end=custom ? Number(get("End").value) : frames;
-    return {start,end,resolution:Number(get("Resolution").value),fps:Number(get("Rate").value),
+    return {start,end,...range?.(),resolution:Number(get("Resolution").value),fps:Number(get("Rate").value),
       ...Object.fromEntries(["Loop","Names","Callouts","Drawings","Paths","Watermark"].map(id=>[id.toLowerCase(),get(id).checked]))};
   }
   function estimate() {
@@ -47,10 +47,11 @@ export function installGifExport(dialog,{getBoard,getStrategy,pause}) {
     get("Start").max=frames-1;
     get("End").max=frames;
     const config=settings(), field=getBoard()?.field;
-    if (!field || config.start<0 || config.start>=config.end || config.end>frames) {
+    if (!field || !Number.isFinite(config.start+config.end) || config.start<0 || config.start>=config.end || config.end>frames) {
       get("Estimate").textContent="Choose an end frame after the start and within the strategy.";
       return;
     }
+    if (range && config.end-config.start>3600) {get('Estimate').textContent='Choose up to 60 seconds.';return;}
     const count=gifFrames(config.start,config.end,config.fps).length;
     const ratio=Math.max(field.clientWidth,field.clientHeight)/Math.min(field.clientWidth,field.clientHeight);
     const approx=config.resolution**2*ratio*(.04+count*.008);
@@ -73,6 +74,7 @@ export function installGifExport(dialog,{getBoard,getStrategy,pause}) {
   async function start() {
     if (task || !getBoard()) return;
     const config=settings(), strategy=getStrategy();
+    if (range && config.end-config.start>3600) {status('Choose up to 60 seconds.');return;}
     if (!Number.isInteger(config.start) || !Number.isInteger(config.end) ||
         config.start<0 || config.end<=config.start || config.end>strategy.frames) {
       status("Enter a valid start and end frame first.");

@@ -90,6 +90,10 @@ async function openBoard() {
   }
 try {
   await openBoard();
+  if (process.env.REPLAY_OUTPUT) {
+    const {replayCheck}=await import("./replay-browser.mjs");
+    await replayCheck({evaluate,send,errors});
+  } else {
   assert.equal(await evaluate('markers.length'),8);
   for (let i=0;i<8;i++) {
     const original = await evaluate('getMarkerState(markers['+i+'])');
@@ -500,6 +504,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   console.log('Passed: 8 players, '+themes.length+' themes, native input, history, formations, export, responsive layout, session reload, full browser restart and reset.');
+  }
 } finally {
   socket?.close(); browser.kill(); await closed;
   await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
