@@ -19,20 +19,23 @@ export function setKey(track, key) {
   track.sort((a,b) => a.frame-b.frame);
 }
 
-export function positionAt(initial, track, frame) {
+export function positionAt(initial, track, frame, aims, index) {
   let previous = {frame:0,x:initial.x,y:initial.y,ease:"Linear"};
   for (const next of track) {
     if (next.frame <= frame) { previous = next; continue; }
+    if(aims && Number.isFinite(previous.aim)) aims[index]=previous.aim;
     const t = (frame-previous.frame)/(next.frame-previous.frame);
     const progress = previous.ease === "Hold" ? 0 : previous.ease === "Smooth" ? t*t*(3-2*t) : t;
     return [previous.x+(next.x-previous.x)*progress,previous.y+(next.y-previous.y)*progress];
   }
+  if(aims && Number.isFinite(previous.aim)) aims[index]=previous.aim;
   return [previous.x,previous.y];
 }
 
 // Playback and GIF export can sample any frame without changing editor state.
 export function sampleFrame(strategy, frame) {
-  const points = strategy.tracks.map((track,i) => positionAt(strategy.board.markers[i],track,frame));
+  const aims=[];
+  const points = strategy.tracks.map((track,i) => positionAt(strategy.board.markers[i],track,frame,aims,i));
   const hidden = strategy.board.markers.map(marker => Boolean(marker.hidden));
   const pulses = Array(8).fill("");
   let carrier = null, looseBall = null, caption = null;
@@ -51,7 +54,7 @@ export function sampleFrame(strategy, frame) {
     if (active && ["Hammer swing","Thrust","Respawn"].includes(event.type)) pulses[index] = event.type;
     if (frame-event.frame < FPS*2 && ["Custom event","Callout","Score"].includes(event.type)) caption = event;
   }
-  return {points,hidden,pulses,ball:carrier === null ? looseBall : points[carrier],caption};
+  return {aims,points,hidden,pulses,ball:carrier === null ? looseBall : points[carrier],caption};
 }
 
 export function captionFor(strategy, state, show) {

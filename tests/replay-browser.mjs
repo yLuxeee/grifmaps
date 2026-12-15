@@ -33,6 +33,21 @@ export async function replayCheck({evaluate,send,errors}) {
     const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"#rpFile"});
     await send("DOM.setFileInputFiles",{nodeId,files:[path.resolve(process.env.REPLAY_FILE)]});
     await wait('document.querySelectorAll("#rpRoster button").length===8 && rpClock.value');
+    if(process.env.REPLAY_FILE.endsWith("lcw-6.json")){
+      await evaluate('rpTime.value=1628.977;rpTime.onchange({target:rpTime})');
+      await shot("Before.png");
+      await evaluate("rpFlipV.click()");
+      await shot("Corrected.png");
+      await send("DOM.setFileInputFiles",{nodeId,files:[path.resolve(process.env.REPLAY_FILE)]});
+      await wait('rpTime.valueAsNumber<100 && rpFlipV.checked');
+      await evaluate("rpOrientationReset.click()");
+    }
+    await evaluate('rpFlipV.click();rpRotate.click()');
+    assert.ok(await evaluate('rpFlipH.checked&&!rpFlipV.checked'));
+    await evaluate('rpHalf.click()');
+    assert.ok(await evaluate('!rpFlipH.checked&&rpFlipV.checked'));
+    await evaluate('rpRotate.click();rpOrientationReset.click()');
+    assert.ok(await evaluate('!rpFlipH.checked&&!rpFlipV.checked'));
     console.log("Local film load",Date.now()-started,await evaluate("rpStatus.value"));
     await checkControls();
     await evaluate("rpPlay.click()");
@@ -60,6 +75,8 @@ export async function replayCheck({evaluate,send,errors}) {
   assert.match(await evaluate('rpFeed.value'),/Hells Angel cx/);
   await shot("Replay.png");
   const pos=await evaluate('(()=>{const f=strategyEditor.querySelector("iframe"),r=f.getBoundingClientRect(),b=f.contentWindow.strategyBoard.field.getBoundingClientRect();return [r.left+b.left+100,r.top+b.top+150]})()');
+  await evaluate('rpFlipV.click()');
+  assert.ok(await evaluate('rpFlipV.checked && Object.keys(localStorage).some(k=>k.startsWith("grifmaps.replay.orientation.")&&localStorage[k]==="2")'));
   await evaluate('rpDraw.click()');
   for(const [type,offset] of [["mousePressed",0],["mouseMoved",30],["mouseReleased",30]]) {
     await send("Input.dispatchMouseEvent",{type,x:pos[0]+offset,y:pos[1],button:"left",buttons:type==="mouseReleased"?0:1,clickCount:1});
@@ -82,7 +99,7 @@ export async function replayCheck({evaluate,send,errors}) {
   await evaluate('rpRotate.click();rpDistance.click();document.querySelector("[data-action=gifSettings]").click();gifDownload.click()');
   await wait('gifStatus.value.includes("100%")');
   console.log("GIF",await evaluate("gifStatus.value"));
-  await evaluate('rpConvert.click()');
+  await evaluate('rpOrientationReset.click();rpConvert.click()');
   await wait('document.querySelectorAll(".strategy-key").length>50');
   assert.equal(await evaluate('strategyTime.valueAsNumber'),0);
   assert.equal(await evaluate('strategyArena.value'),"sigma-orthographic");

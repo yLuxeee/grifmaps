@@ -31,11 +31,35 @@ export function gamesFromSeries(data) {
 // Provisional raw axes, not feet. End-line spawn clusters are around 15399 / 17422.
 // The existing court has goal markers at 4% and 96%. Different Forge builds need their own fit.
 export const sigma={cx:16361,cy:16410,length:2200,width:1600,angle:-90,flip:false};
+// Store reflections in court space so turning the display preserves the play.
+export function orientPoint(u,v,c,vertical=false){
+  if(c.flipX)u=100-u;
+  if(c.flip)v=100-v;
+  return vertical?[v,100-u]:[u,v];
+}
+export function replayGoals(c,vertical=false){
+  return [3.0494,97.0163].map(u=>{
+    const [x,y]=orientPoint(u,50,c,vertical);
+    return {x,y};
+  });
+}
+export function orientationKey(m){
+  // Local libfilmshell exports sometimes omit the match UUID. Scope those
+  // to the actual recording rather than applying a change across a Forge map.
+  const signature=[m.asset,m.version,m.start,m.end,m.count,...m.tracks.flatMap(t=>[t[0].x,t[0].y,t.at(-1).ms])];
+  return "grifmaps.replay.orientation.v1."+(m.id||signature.join("."));
+}
 export function project(x,y,c,vertical=false) {
   const a=c.angle*Math.PI/180, dx=x-c.cx,dy=y-c.cy;
   const u=50+(dx*Math.cos(a)+dy*Math.sin(a))*100/c.length;
-  const v=50+(-dx*Math.sin(a)+dy*Math.cos(a))*100/c.width*(c.flip?-1:1);
-  return vertical ? [v,100-u] : [u,v];
+  const v=50+(-dx*Math.sin(a)+dy*Math.cos(a))*100/c.width;
+  return orientPoint(u,v,c,vertical);
+}
+export function aimVector(yaw,c,vertical=false){
+  // libfilmshell world +X is decreasing raw[1], +Y is increasing raw[0].
+  const angle=yaw-c.angle*Math.PI/180;
+  const u=Math.sin(angle)*(c.flipX?-1:1),v=-Math.cos(angle)*(c.flip?-1:1);
+  return vertical?[v,-u]:[u,v];
 }
 
 const validTime=n=>Number.isFinite(n)&&n>=0&&n<=14400000;
@@ -228,6 +252,7 @@ export function toStrategy(model,board,start,end,calibration) {
   const frames=Math.round((end-start)*FPS/1000);
   if (frames<FPS||frames>LIMIT) throw Error("Choose a clip between 1 and 60 seconds.");
   const s=makeStrategy(board,"Replay "+(start/1000).toFixed(2)+"s");
+  s.board.fieldPoints=replayGoals(calibration,board.isVerticalCourt);
   s.frames=frames;
   s.description="Editable replay copy. Track gaps mean missing samples. They do not confirm kills.";
   const event=(frame,player,type,label)=>s.events.push({id:crypto.randomUUID(),frame,player,type,label,note:""});
@@ -241,7 +266,14 @@ export function toStrategy(model,board,start,end,calibration) {
       if (!p) {if(track.length) track.at(-1).ease="Hold";return;}
       const [x,y]=project(p.x,p.y,calibration,board.isVerticalCourt).map(n=>clip(n,0,100));
       if (!track.length) Object.assign(marker,{x,y});
-      if (!prev?.players[i]||frame%3===0||frame===frames) track.push({frame,x,y,ease:"Linear"});
+      if (!prev?.players[i]||frame%3===0||frame===frames) {
+        const key={frame,x,y,ease:"Linear"};
+        if(p.yaw!=null){
+          const [dx,dy]=aimVector(p.yaw,calibration,board.isVerticalCourt);
+          key.aim=Math.atan2(dy,dx);
+        }
+        track.push(key);
+      }
     });
     if (state.carrier!==prev?.carrier) {
       if (state.carrier>=0) event(frame,state.carrier,"Ball pickup","Carry begins");

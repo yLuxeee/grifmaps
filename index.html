@@ -1688,6 +1688,11 @@ body[data-theme="grifballhub"]::after{
       .settings-item label:has(input[type=checkbox]) {display:flex;align-items:center;grid-column:span 2}.settings-item input[type=checkbox] {width:auto}
       .roster .settings-list {max-height:280px;margin:8px 0}.saved-panel {grid-template-columns:1fr 1fr}.saved-panel :is(h2,input,.saved-list) {grid-column:1/-1}.saved-list:empty {display:none}
       .saved-panel h2 {font-size:16px}.theme-panel {top:0;right:0;left:auto;max-width:100%;visibility:hidden}.theme-panel.is-open {visibility:visible}
+      .field .marker[data-aim]::before {
+        content:"";position:absolute;left:50%;top:50%;width:100%;height:3px;
+        background:white;pointer-events:none;transform-origin:left center;
+        transform:rotate(calc(var(--replay-aim) - var(--rotation,0deg))) translateX(50%);
+      }
       .field .marker {width:var(--dot-size);height:var(--dot-size);border:0;border-radius:50%;clip-path:none;background:none!important;box-shadow:none;color:var(--ink);touch-action:none;cursor:grab;line-height:1}
       .marker .piece {position:absolute;inset:2px;border-radius:50%;background:var(--team);border:2px solid #ffffffdc;box-shadow:0 2px 5px #10182085}
       .marker.highlight .piece {inset:13%;border-radius:20%;transform:rotate(45deg)}
@@ -2927,6 +2932,15 @@ body[data-theme="grifballhub"]::after{
           exportCtx.fillStyle = color;
           exportCtx.beginPath();
           exportCtx.save();
+          if (marker.dataset.aim) {
+            const a=Number(marker.dataset.aim);
+            exportCtx.beginPath();
+            exportCtx.moveTo(markerX,markerY);
+            exportCtx.lineTo(markerX+2*radius*Math.cos(a),markerY+2*radius*Math.sin(a));
+            exportCtx.strokeStyle="white";
+            exportCtx.lineWidth=3;
+            exportCtx.stroke();
+          }
           exportCtx.translate(markerX, markerY);
           exportCtx.rotate(Number(marker.dataset.rotation || 0) * Math.PI / 180);
           const radius = dotSize / 2;
@@ -4644,6 +4658,9 @@ body[data-theme="grifballhub"]::after{
         window.strategyBoard = {
           field,markers,snapshot:strategySnapshot,
           select: index => selectPlayer(markers[index]),
+          setReplayGoals(points) {
+            staticFieldPoints.forEach((el,i)=>positionStaticFieldPoint(el,points[i].x,points[i].y));
+          },
           orient: value => applyCourtOrientation(value,false),
           setMode,
           clear: () => clearButton.click(),

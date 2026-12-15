@@ -67,6 +67,12 @@ function drawFrame(ctx,setup,strategy,state,settings,caption) {
   for (const [i,actor] of palette.entries()) {
     if (state.hidden[i]) continue;
     const [x,y] = [state.points[i][0]*width/100,state.points[i][1]*height/100];
+    const a=state.aims[i];
+    if(Number.isFinite(a)){
+      ctx.beginPath();ctx.moveTo(x,y);
+      ctx.lineTo(x+2*radius*Math.cos(a),y+2*radius*Math.sin(a));
+      ctx.strokeStyle="white";ctx.lineWidth=3;ctx.stroke();
+    }
     const pulse = state.pulses[i] && (state.pulses[i]==="Thrust" ? AQUA : CREAM);
     if (pulse) circle(ctx,x,y,radius+7,"transparent",pulse,5);
     if (actor.runner) {

@@ -1,4 +1,4 @@
-import {atTime,project,trail,describe,before,sample,numberFor} from "./replay-model.mjs";
+import {atTime,aimVector,orientPoint,project,trail,describe,before,sample,numberFor} from "./replay-model.mjs";
 
 export const color=i=>i<4?"#ef4444":"#3b82f6";
 export function paintReplay(ctx,width,height,view,ms,options) {
@@ -48,7 +48,7 @@ export function paintReplay(ctx,width,height,view,ms,options) {
     for(let n=0;n<=100;n+=10){ctx.beginPath();ctx.moveTo(n*width/100,0);ctx.lineTo(n*width/100,height);ctx.moveTo(0,n*height/100);ctx.lineTo(width,n*height/100);ctx.stroke();}
     ctx.strokeRect(1,1,width-2,height-2);
     for(const x of [3.0494,50,97.0163]) {
-      const [u,v]=vertical?[50,100-x]:[x,50];circle(u*width/100,v*height/100,5,"#ffe077","#182438");
+      const [u,v]=orientPoint(x,50,c,vertical);circle(u*width/100,v*height/100,5,"#ffe077","#182438");
     }
     state.players.forEach(p=>{if(p){const [x,y]=xy(p);ctx.fillText(p.x.toFixed(0)+","+p.y.toFixed(0),x,y+30);}});
     ctx.restore();
@@ -60,7 +60,9 @@ export function paintReplay(ctx,width,height,view,ms,options) {
     if(options.paths || (view.runner&&i===state.carrier)) line(trail(model.tracks[i],p),ink+"cf",3);
     if(p.yaw!=null) {
       // Raw film axes are Y,X. Show last sampled aim, never direction of travel.
-      line([p,{x:p.x+Math.sin(p.yaw)*c.length*.05,y:p.y+Math.cos(p.yaw)*c.length*.05}],"white",3);
+      const [dx,dy]=aimVector(p.yaw,c,vertical),len=Math.max(width,height)*.05;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+dx*len,y+dy*len);
+      ctx.strokeStyle="white";ctx.lineWidth=3;ctx.stroke();
     }
     if(selected===i) circle(x,y,radius+3,"#17293b","#fff");
     circle(x,y,radius,ink,"white");

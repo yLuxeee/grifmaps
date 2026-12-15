@@ -434,6 +434,10 @@ export function openStrategyEditor(dialog, ordinary, theme, imported) {
       board.position(i,...(drafts.get(i) || state.points[i]));
       marker.classList.toggle("is-hidden",state.hidden[i]);
       marker.classList.toggle("strategy-pulse",Boolean(state.pulses[i]));
+      if(Number.isFinite(state.aims[i])){
+        marker.dataset.aim=String(state.aims[i]);
+        marker.style.setProperty("--replay-aim",state.aims[i]+"rad");
+      } else delete marker.dataset.aim;
       marker.dataset.strategyPulse = state.pulses[i];
       marker.dataset.thrust = String(current.board.markers[i].thrust !== false);
     }
@@ -490,7 +494,10 @@ export function openStrategyEditor(dialog, ordinary, theme, imported) {
       Object.assign(current.board,{isVerticalCourt:vertical,fieldPoints:snapshot.fieldPoints,
         drawing:snapshot.drawing,playArrows:snapshot.playArrows});
       current.board.markers.forEach(marker => Object.assign(marker,rotate(marker)));
-      for (const track of current.tracks) for (const key of track) Object.assign(key,rotate(key));
+      for (const track of current.tracks) for (const key of track) {
+        Object.assign(key,rotate(key));
+        if(Number.isFinite(key.aim))key.aim+=vertical?-Math.PI/2:Math.PI/2;
+      }
       drafts.clear();
     });
   }

@@ -1,7 +1,7 @@
 import {FPS,clip} from "./strategy-model.mjs";
 import {action,importHalo} from "./halo-import.mjs";
 let cached;
-import {source,example,before,describe,playerLabel,project,sigma,toStrategy} from "./replay-model.mjs";
+import {source,example,before,describe,playerLabel,project,replayGoals,orientationKey,sigma,toStrategy} from "./replay-model.mjs";
 import {paintReplay,color} from "./replay-paint.mjs";
 import {gifMenu,installGifExport} from "./strategy-gif.mjs";
 import {openStrategyEditor} from "./strategy-editor.mjs";
@@ -73,7 +73,11 @@ const menu=`
         ${check("Debug","Calibration grid")}<small id="rpSource"></small>
         <p>Background geometry is measured in the Blender scene. Raw replay scale and scoring volumes remain estimated. Yellow points are visual plates, not verified Halo objectives. Adjust the fit for each Forge version. Distances are relative to fitted length.</p>
         <div class="strategy-toolbar">${Object.entries(calibrationFields).map(([id,title])=>'<label>'+title+' <input id="rp'+id+'" type="number" value="'+sigma[id]+'"></label>').join("")}
-        ${check("Flip","Invert across width")}${button("Reset","Reset fit")}</div>
+        ${button("Reset","Reset fit")}</div>
+        <fieldset id="rpOrientation" class="strategy-toolbar"><legend>Match orientation</legend>
+        ${check("FlipH","Flip horizontally")}${check("FlipV","Flip vertically")}
+        ${button("Half","Rotate 180°")}${button("OrientationReset","Reset orientation")}
+        <small id="rpSaveHint"></small></fieldset>
       </details>
       <small>Interpolated playback · GIF and strategy clips up to 60 s</small>
     </div>
@@ -224,8 +228,13 @@ export function openReplay(dialog,ordinary,theme) {
     get("Rotate").textContent="Vertical court";
     get("Help").open=false;
     if (!layer) initCourt();
+    let flags=0;
+    try { flags=Number(localStorage.getItem(orientationKey(model))); } catch {}
+    if(![0,1,2,3].includes(flags))flags=0;
+    view.calibration={...sigma,flipX:Boolean(flags&1),flip:Boolean(flags&2)};
+    get("SaveHint").textContent="Saved locally per match";
     await board.load({...ordinary,arena:"sigma-orthographic",isVerticalCourt:false,drawing:null,playArrows:[],playerSize:30,
-      fieldPoints:[{x:3.0494,y:50},{x:97.0163,y:50}],
+      fieldPoints:replayGoals(view.calibration),
       markers:model.names.map((label,i)=>({x:50,y:50,label,hidden:false,rotation:0,highlight:false,thrust:false,color:color(i)}))},theme);
     setDraw(false);
     const order=[4,5,6,7,0,1,2,3];
@@ -340,7 +349,7 @@ export function openReplay(dialog,ordinary,theme) {
   get("Time").onchange=e=>seek(e.target.valueAsNumber*1000);
   get("Event").onchange=e=>{const event=model.events[e.target.value-1];if(event)seek(event.ms);e.target.value=0;};
   get("Compare").onchange=e=>{view.compare=Number(e.target.value);paint();};
-  for (const id of ["Debug","Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events","Flip",...Object.keys(calibrationFields)])
+  for (const id of ["Debug","Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events",...Object.keys(calibrationFields)])
     get(id).onchange=update;
   function update() {
     for(const key of Object.keys(calibrationFields)) {
@@ -348,7 +357,7 @@ export function openReplay(dialog,ordinary,theme) {
       if(Number.isFinite(v)&&Math.abs(v)<=1e7&&(!["length","width"].includes(key)||v>=1))view.calibration[key]=v;
       else get(key).value=view.calibration[key];
     }
-    view.calibration.flip=get("Flip").checked;
+
     view.debug=get("Debug").checked;
     view.spacing=get("Spacing").checked;
     get("SpacingReadout").hidden=!view.spacing;
@@ -358,11 +367,33 @@ export function openReplay(dialog,ordinary,theme) {
   }
   function reset() {
     for(const id of Object.keys(calibrationFields))get(id).value=sigma[id];
-    get("Flip").checked=false;update();
+    syncOrientation();update();
   }
+  function syncOrientation(){
+    const c=view.calibration;
+    get("FlipH").checked=view.vertical?c.flip:c.flipX;
+    get("FlipV").checked=view.vertical?c.flipX:c.flip;
+    board.setReplayGoals(replayGoals(c,view.vertical));
+  }
+  function adjust(horizontal,vertical){
+    pause();gif.cancel();
+    const c=view.calibration;
+    c.flipX=view.vertical?vertical:horizontal;
+    c.flip=view.vertical?horizontal:vertical;
+    const flags=Number(c.flipX)+2*Number(c.flip);
+    try {
+      if(flags)localStorage.setItem(orientationKey(model),String(flags));
+      else localStorage.removeItem(orientationKey(model));
+      get("SaveHint").textContent="Saved locally per match";
+    } catch { get("SaveHint").textContent="Change applies until closed."; }
+    syncOrientation();paint();
+  }
+  for(const id of ["FlipH","FlipV"])get(id).onchange=()=>adjust(get("FlipH").checked,get("FlipV").checked);
+  on("Half",()=>adjust(!get("FlipH").checked,!get("FlipV").checked));
+  on("OrientationReset",()=>adjust(false,false));
   on("Reset",reset);
   on("Rotate",()=>{
-    pause();view.vertical=!view.vertical;board.orient(view.vertical);
+    pause();gif.cancel();view.vertical=!view.vertical;board.orient(view.vertical);syncOrientation();
     get("Rotate").textContent=view.vertical?"Horizontal court":"Vertical court";fit();
   });
   on("Draw",()=>setDraw(!drawing));on("Clear",()=>board.clear());
@@ -373,7 +404,7 @@ export function openReplay(dialog,ordinary,theme) {
     pause();
     const pose=structuredClone({...view,model:null}),time=ms,opts=settings();pose.model=model;
     // The high-resolution background and goal markers read the live orientation.
-    get("Rotate").disabled=get("PNG").disabled=true;
+    get("Orientation").disabled=get("Rotate").disabled=get("PNG").disabled=true;
     let setup;
     try {
       setup=await board.prepareGif(Number(dialog.querySelector("#gifResolution").value),get("Ink").checked);
@@ -381,7 +412,7 @@ export function openReplay(dialog,ordinary,theme) {
       status("Could not prepare PNG. Please try again.");
       return;
     } finally {
-      get("Rotate").disabled=get("PNG").disabled=false;
+      get("Orientation").disabled=get("Rotate").disabled=get("PNG").disabled=false;
     }
     const canvas=document.createElement("canvas");
     canvas.width=setup.background.width;canvas.height=setup.background.height;
