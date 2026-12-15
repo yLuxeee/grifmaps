@@ -330,7 +330,17 @@ export function openReplay(dialog,ordinary,theme) {
   on("PNG",async ()=>{
     pause();
     const pose=structuredClone({...view,model:null}),time=ms,opts=settings();pose.model=model;
-    const setup=await board.prepareGif(Number(dialog.querySelector("#gifResolution").value),get("Ink").checked);
+    // The high-resolution background and goal markers read the live orientation.
+    get("Rotate").disabled=get("PNG").disabled=true;
+    let setup;
+    try {
+      setup=await board.prepareGif(Number(dialog.querySelector("#gifResolution").value),get("Ink").checked);
+    } catch {
+      status("Could not prepare PNG. Please try again.");
+      return;
+    } finally {
+      get("Rotate").disabled=get("PNG").disabled=false;
+    }
     const canvas=document.createElement("canvas");
     canvas.width=setup.background.width;canvas.height=setup.background.height;
     const ctx=canvas.getContext("2d");

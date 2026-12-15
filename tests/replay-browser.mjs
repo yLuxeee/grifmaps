@@ -66,7 +66,9 @@ export async function replayCheck({evaluate,send,errors}) {
   }
   assert.ok(await evaluate('!!strategyEditor.querySelector("iframe").contentWindow.strategyBoard.snapshot().drawing'));
   await evaluate('rpDraw.click();rpClear.click()');
-  await evaluate('rpPNG.click();rpPlay.click()');
+  assert.ok(await evaluate('rpPNG.click();rpRotate.click();rpRotate.disabled && rpRotate.textContent==="Vertical court"'));
+  await wait('!rpPNG.disabled && !rpRotate.disabled');
+  await evaluate('rpPlay.click()');
   await wait('rpTime.valueAsNumber>34.5');
   await evaluate('rpPlay.click();rpPrev.click();rpNext.click();rpJumps.children[1].click()');
   assert.equal(await evaluate("rpTime.valueAsNumber"),40.35);
