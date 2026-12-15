@@ -1,4 +1,6 @@
 import {FPS,clip} from "./strategy-model.mjs";
+import {action,importHalo} from "./halo-import.mjs";
+let cached;
 import {source,example,before,describe,playerLabel,project,sigma,toStrategy} from "./replay-model.mjs";
 import {paintReplay,color} from "./replay-paint.mjs";
 import {gifMenu,installGifExport} from "./strategy-gif.mjs";
@@ -16,12 +18,19 @@ const menu=`
     <form class="strategy-toolbar" id="rpForm">
       <input aria-label="Match link or ID" id="rpLink" placeholder="AGLA game URL, HaloQuery link or match ID" maxlength="500" required>
       <button id="rpLoad">Import match</button>
+      <button type="button" id="rpCancel" hidden>Cancel import</button>
       ${button("Example","Watch AGLA 013")}${button("Open","Open JSON")}
       <input hidden type="file" id="rpFile" accept=".json,application/json">
     </form>
+    <section class="strategy-card" id="rpAuth" hidden>
+      <strong>Sign in with your Xbox account</strong>
+      <p>Open <a href="https://www.microsoft.com/link" target="_blank" rel="noreferrer">Microsoft sign-in ↗</a> and enter <b id="rpCode"></b> before <span id="rpExpiry"></span>. Approve only Grifmaps. Keep this code private.</p>
+    </section>
+    <div id="rpCache" hidden class="strategy-toolbar"><span id="rpCached"></span>${button("Reopen","Reopen")}${button("Forget","Remove from tab")}</div>
     <details id="rpHelp"><summary>Supported sources</summary>
-      <p>Paste a LateLeague Sigma link or open a local replay JSON. For a Halo ID or HaloQuery link, add the matching series below unless it’s AGLA 013–015.</p>
-      <input id="rpSeries" placeholder="Matching AGLA series URL" aria-label="Matching AGLA series URL">
+      <p>Use a HaloQuery link or match ID for an authorized Theater download. Only verified Sigma Grifball matches are supported. LateLeague links and local JSON still work without sign-in.</p>
+      <p>Each sign-in lasts up to 30 minutes. The last imported match stays in this tab until removed or refreshed. <a href="/film-licenses.txt" target="_blank" rel="noreferrer">Decoder licenses</a></p>
+      ${button("Logout","Sign out of Halo")}
     </details>
     <output id="rpStatus" role="status"></output>
     <div id="rpStudio" hidden>
@@ -77,6 +86,24 @@ export function openReplay(dialog,ordinary,theme) {
   const get=id=>dialog.querySelector("#rp"+id);
   const on=(id,fn)=>get(id).onclick=fn;
   const status=text=>get("Status").textContent=text;
+  function busy(value){
+    get("Cancel").hidden=!value;
+    for(const key of ["Load","Example","Open","Reopen"])get(key).disabled=value;
+    if(!value){get("Auth").hidden=true;get("Code").textContent=""}
+  }
+  function cacheInfo(){
+    get("Cache").hidden=!cached;
+    get("Cached").textContent=cached?"In this tab · "+cached.id+" · "+cached.model.count.toLocaleString()+" samples · 0 MB on disk":"";
+  }
+  cacheInfo();
+  on("Forget",()=>{cached=null;cacheInfo()});
+  on("Reopen",()=>load(null,true));
+  on("Cancel",()=>{stopRequest();status("Import cancelled.")});
+  on("Logout",async()=>{
+    stopRequest();cached=null;cacheInfo();
+    try{await action("logout");status("Signed out of Halo.")}
+    catch{status("Sign-out failed. Check your connection and retry.")}
+  });
   const iframe=dialog.querySelector("iframe");
   const view={calibration:{...sigma},vertical:false,selected:0,compare:4};
   let board,model,ms,layer,raf,playing=false,drawing=false,worker,request,converted;
@@ -99,20 +126,34 @@ export function openReplay(dialog,ordinary,theme) {
     gif.toggle();
   };
   function stopRequest() {
+    if(request&&!get("Auth").hidden)action("cancel").catch(()=>{});
     request?.abort();worker?.terminate();request=worker=null;
+    busy(false);
   }
-  async function load(file) {
+  async function load(file,reopen=false) {
     pause();stopRequest();
+    busy(true);
     const controller=request=new AbortController();
+    const started=performance.now();
     try {
       let blob=file;
       if (!file) {
-        const {series,id}=source(get("Link").value);
-        const known=["47f5557a-1900-435d-950e-31146ae8a257","ca950bd4-a3c6-4b86-9f78-d5cc1cd0c10c","fff4a549-7a9d-4f01-af47-f3b249ab8d38"];
-        const key=series||(get("Series").value.trim()?source(get("Series").value).series:known.includes(id)&&source(example).series);
-        if (!key) {
-          get("Help").open=true;
-          throw Error("ID recognized · "+id+". Add the matching AGLA series link above or open a decoded film. Grifmaps has no Halo sign-in.");
+        const {series:key,id}=reopen?{id:cached.id}:source(get("Link").value);
+        if(id){
+          const hit=cached?.id===id;
+          const result=hit?cached:await importHalo(id,controller.signal,status,get);
+          status("Loading replay…");
+          await ready;
+          if(request!==controller)return;
+          await show(result.model);
+          if(request!==controller)return;
+          cached={...result,id};cacheInfo();
+          const info=result.metrics;
+          get("Source").textContent+=" · "+(hit?"Cached":"Theater")+" · "+Math.round(performance.now()-started)+" ms"+
+            (hit?"":" · Sign-in "+info.authMs+" ms · Download "+info.downloadMs+" ms · Decode "+info.decodeMs+
+              " ms · Conversion "+info.convertMs+" ms · WASM "+Math.round(info.wasmBytes/1048576)+" MiB");
+          request=null;busy(false);
+          return;
         }
         status("Retrieving the roster and saved movement from LateLeague…");
         const params=new URLSearchParams({series:key});
@@ -128,14 +169,15 @@ export function openReplay(dialog,ordinary,theme) {
       worker.onmessage=async ({data})=>{
         if (request!==controller) return;
         worker.terminate();
-        if (data.error) {status(data.error);return;}
+        if (data.error) {stopRequest();status(data.error);return;}
         await ready;
         if (request!==controller) return;
         try {await show(data.model);} catch(err) {status("Unable to show this court. "+err.message);}
+        if(request===controller){request=null;busy(false)}
       };
-      worker.onerror=()=>{worker.terminate();status("Replay could not be read. Check the file and try again.");};
+      worker.onerror=()=>{if(request!==controller)return;stopRequest();status("Replay could not be read. Check the file and try again.");};
       worker.postMessage(blob);
-    } catch(e) {if (request===controller) status(e.message);}
+    } catch(e) {if (request===controller){stopRequest();status(e.message)}}
   }
   get("Form").onsubmit=e=>{e.preventDefault();load();};
   on("Example",()=>{get("Link").value=example;load();});

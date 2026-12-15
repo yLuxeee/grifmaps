@@ -77,7 +77,7 @@ export function filmData(data) {
     return {id:p.id,name:p.kind?.human?.gamertag||p.kind?.bot?.name,team:p.team};
   });
   const lives=data.lives.filter(l=>ids.has(l.player) && l.samples?.length).map(l=>({
-    playerId:l.player,points:l.samples.map(s=>[tickMs(s.tick),...s.raw,s.yaw])
+    playerId:l.player,death:l.death==null?null:tickMs(l.death),points:l.samples.map(s=>[tickMs(s.tick),...s.raw,s.yaw,s.speed])
   }));
   const events=[];
   for (const {tick,event:e} of data.events||[]) {
@@ -111,10 +111,10 @@ export function decode(input) {
   for (const [segment,life] of data.lives.entries()) {
     const track=tracks[lookup(life.playerId)];
     if (!track) continue;
-    for (const [ms,x,y,yaw] of life.points) {
+    for (const [ms,x,y,yaw,speed] of life.points) {
       if (!validTime(ms)||![x,y].every(n=>Number.isFinite(n)&&Math.abs(n)<1e7)||++count>1500000)
         throw Error("Invalid or excessive position samples.");
-      track.push({ms,x,y,segment,yaw:Number.isFinite(yaw)?yaw:null});
+      track.push({ms,x,y,segment,yaw:Number.isFinite(yaw)?yaw:null,speed:Number.isFinite(speed)?speed:null});
       start=Math.min(start,ms);end=Math.max(end,ms);
     }
   }
@@ -163,6 +163,7 @@ export function decode(input) {
     }
   }
   return {asset:uuid.test(data.asset)?data.asset:null,version:uuid.test(data.version)?data.version:null,id:uuid.test(data.id)?data.id:null,map:String(data.map||"Local replay").slice(0,64),names,tracks,start,end,count,
+    playerIds:roster.map(p=>p.id),lifeBounds:data.lives.map(l=>({player:lookup(l.playerId),firstSample:l.points?.[0]?.[0],death:validTime(l.death)?l.death:null})),
     possessionKnown:!data.partialPossession&&carries.length>0&&carries.length===data.carries.length,
     events:ordered,carries};
 }

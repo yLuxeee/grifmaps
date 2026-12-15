@@ -49,8 +49,8 @@ export async function replayCheck({evaluate,send,errors}) {
     assert.deepEqual(errors,[]);
     return;
   }
-  await evaluate('rpLink.value="https://haloquery.com/matches/00c8ea66-ab74-41fa-be58-e7d27bc7a268";rpForm.requestSubmit()');
-  await wait('rpStatus.value.includes("ID recognized")');
+  await evaluate('rpLink.value="invalid";rpForm.requestSubmit()');
+  await wait('rpStatus.value.includes("Enter a Halo")');
   await evaluate('rpExample.click()');
   await wait('document.querySelectorAll("#rpRoster button").length===8 && rpClock.value');
   console.log("load",Date.now()-started,await evaluate('[rpStatus.value,rpClock.value,rpEvent.options.length]'));

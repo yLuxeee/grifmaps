@@ -38,7 +38,7 @@ async function connect() {
 async function send(method, params = {}, session = sessionId) {
   const id = ++serial;
   const result = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out: ' + method)), 12000);
+    const timer = setTimeout(() => reject(new Error('Timed out: ' + method)), process.env.BINARY_FILM?120000:12000);
     pending.set(id, msg => {
       clearTimeout(timer);
       if (msg.error) reject(new Error(msg.error.message));
@@ -90,7 +90,10 @@ async function openBoard() {
   }
 try {
   await openBoard();
-  if (process.env.REPLAY_OUTPUT) {
+  if (process.env.BINARY_FILM) {
+    const {verifyFilm}=await import("./wasm.mjs");
+    await verifyFilm({evaluate,send});
+  } else if (process.env.REPLAY_OUTPUT) {
     const {replayCheck}=await import("./replay-browser.mjs");
     await replayCheck({evaluate,send,errors});
   } else {
