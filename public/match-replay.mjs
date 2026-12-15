@@ -51,7 +51,7 @@ const menu=`
       <div class="strategy-toolbar">
         ${button("Draw","Draw")}${button("Clear","Clear ink")}${button("Rotate","Vertical court")}
         ${check("Ink","Ink",true)}${check("Names","Names",true)}${check("Paths","2s trails",true)}${check("Runner","Carrier trail")}${check("Events","Events",true)}
-        ${check("Heat","Player heatmap")}${check("Locations","Death sites")}${check("Spacing","Team spacing")}
+        ${check("Heat","Player heatmap")}${check("Debug","Calibration grid")}${check("Locations","Death sites")}${check("Spacing","Team spacing")}
       </div>
       <div class="strategy-toolbar strategy-card">
         <label>From (s) <input id="rpFrom" type="number" step=".001"></label>${button("In","Set in")}
@@ -201,8 +201,8 @@ export function openReplay(dialog,ordinary,theme) {
     get("Rotate").textContent="Vertical court";
     get("Help").open=false;
     if (!layer) initCourt();
-    await board.load({...ordinary,arena:"infinite-sigma",isVerticalCourt:false,drawing:null,playArrows:[],playerSize:30,
-      fieldPoints:[{x:4,y:50},{x:96,y:50}],
+    await board.load({...ordinary,arena:"sigma-rectified",isVerticalCourt:false,drawing:null,playArrows:[],playerSize:30,
+      fieldPoints:[{x:3.0494,y:50},{x:97.0163,y:50}],
       markers:model.names.map((label,i)=>({x:50,y:50,label,hidden:false,rotation:0,highlight:false,thrust:false,color:color(i)}))},theme);
     setDraw(false);
     get("Roster").replaceChildren(...model.names.map((name,i)=>{
@@ -314,7 +314,7 @@ export function openReplay(dialog,ordinary,theme) {
   get("Time").onchange=e=>seek(e.target.valueAsNumber*1000);
   get("Event").onchange=e=>{const event=model.events[e.target.value-1];if(event)seek(event.ms);e.target.value=0;};
   get("Compare").onchange=e=>{view.compare=Number(e.target.value);paint();};
-  for (const id of ["Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events","Heat","Flip",...Object.keys(calibrationFields)])
+  for (const id of ["Debug","Distance","Locations","Ink","Spacing","Runner","Paths","Names","Events","Heat","Flip",...Object.keys(calibrationFields)])
     get(id).onchange=update;
   function update() {
     for(const key of Object.keys(calibrationFields)) {
@@ -323,6 +323,7 @@ export function openReplay(dialog,ordinary,theme) {
       else get(key).value=view.calibration[key];
     }
     view.calibration.flip=get("Flip").checked;
+    view.debug=get("Debug").checked;
     view.spacing=get("Spacing").checked;
     get("SpacingReadout").hidden=!view.spacing;
     iframe.contentDocument.getElementById("drawingCanvas").style.visibility=get("Ink").checked?"visible":"hidden";

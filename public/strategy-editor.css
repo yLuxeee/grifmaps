@@ -87,3 +87,7 @@
   #strategyEditor.match-replay .rp-layout {grid-template-columns:minmax(0,1fr)}
   #strategyEditor.match-replay #rpRoster {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.field.rectified-court {aspect-ratio:30.172096/22.652999!important;height:auto!important;min-height:0!important}
+.field.rectified-court.vertical-court {aspect-ratio:22.652999/30.172096!important}
+.field.rectified-court .court-art {height:auto}

@@ -43,6 +43,16 @@ export function paintReplay(ctx,width,height,view,ms,options) {
       }
     }
   }
+  if(view.debug) {
+    ctx.save();ctx.strokeStyle="#ffffff88";ctx.fillStyle="white";ctx.font="10px monospace";
+    for(let n=0;n<=100;n+=10){ctx.beginPath();ctx.moveTo(n*width/100,0);ctx.lineTo(n*width/100,height);ctx.moveTo(0,n*height/100);ctx.lineTo(width,n*height/100);ctx.stroke();}
+    ctx.strokeRect(1,1,width-2,height-2);
+    for(const x of [3.0494,50,97.0163]) {
+      const [u,v]=vertical?[50,100-x]:[x,50];circle(u*width/100,v*height/100,5,"#ffe077","#182438");
+    }
+    state.players.forEach(p=>{if(p){const [x,y]=xy(p);ctx.fillText(p.x.toFixed(0)+","+p.y.toFixed(0),x,y+30);}});
+    ctx.restore();
+  }
   const labels=[];
   state.players.forEach((p,i)=>{
     if (!p) return;

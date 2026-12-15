@@ -44,7 +44,7 @@ export async function replayCheck({evaluate,send,errors}) {
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await new Promise(r=>setTimeout(r,400));
   await shot("Replay-mobile.png");
-  assert.ok(await evaluate('(()=>{const f=strategyEditor.querySelector("iframe").contentWindow.strategyBoard.field;return Math.abs(f.clientHeight/f.clientWidth-1.37)<.02})()'));
+  assert.ok(await evaluate('(()=>{const f=strategyEditor.querySelector("iframe").contentWindow.strategyBoard.field;return Math.abs(f.clientHeight/f.clientWidth-30.172096/22.652999)<.02})()'));
   assert.ok(await evaluate('strategyEditor.scrollWidth<=strategyEditor.clientWidth+1'));
   await send("Emulation.setDeviceMetricsOverride",{width:1360,height:900,deviceScaleFactor:1,mobile:false});
   await evaluate('rpRotate.click();rpHeat.click();rpDistance.click();document.querySelector("[data-action=gifSettings]").click();gifDownload.click()');

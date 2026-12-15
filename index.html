@@ -1874,7 +1874,7 @@ body[data-theme="grifballhub"]::after{
                 <option value="chalk">Chalkboard</option>
                 <option value="soccer">Soccer Pitch</option>
                 <option value="ice">Ice Rink</option>
-                <option value="infinite-sigma">Infinite Sigma</option>
+                <option value="infinite-sigma">Infinite Sigma</option><option value="sigma-rectified">Infinite Sigma — Rectified</option>
               </select>
             </div>
 
@@ -2786,7 +2786,7 @@ body[data-theme="grifballhub"]::after{
               drawSolidBackground(exportCtx, rect.width, rect.height);
               exportCtx.save();
               exportCtx.transform(...courtArtPlacement(rect.width,rect.height));
-              exportCtx.drawImage(image,0,0,1200,800);
+              exportCtx.drawImage(image,0,0,1200,backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800);
               exportCtx.restore();
             } catch (error) {
               drawSolidBackground(exportCtx, rect.width, rect.height);
@@ -3508,6 +3508,7 @@ body[data-theme="grifballhub"]::after{
       // ---- Background presets (inline SVG data URLs) ----
       const bgPresets = {
         grid: null,
+        "sigma-rectified": "url(/sigma-rectified.webp)",
 
         football: svgDataUrl(`
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
@@ -3658,9 +3659,10 @@ body[data-theme="grifballhub"]::after{
       const courtImage = document.getElementById("courtArt");
 
       function courtArtPlacement(width,height) {
-        const scale = isVerticalCourt ? Math.min(width/800,height/1200) : Math.min(width/1200,height/800);
-        return isVerticalCourt ? [0,-scale,scale,0,(width-800*scale)/2,(height+1200*scale)/2] :
-          [scale,0,0,scale,(width-1200*scale)/2,(height-800*scale)/2];
+        const H = backgroundSelect.value === "sigma-rectified" ? 1200*22.652999/30.172096 : 800;
+        const scale = isVerticalCourt ? Math.min(width/H,height/1200) : Math.min(width/1200,height/H);
+        return isVerticalCourt ? [0,-scale,scale,0,(width-(backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800)*scale)/2,(height+1200*scale)/2] :
+          [scale,0,0,scale,(width-1200*scale)/2,(height-(backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800)*scale)/2];
       }
 
       function alignSigmaImage() {
@@ -3678,6 +3680,8 @@ body[data-theme="grifballhub"]::after{
 
       function applyBackgroundPreset(key) {
         const art = getBackgroundImageUrl(bgPresets[key]);
+        field.classList.toggle("rectified-court",key==="sigma-rectified");
+        courtImage.style.height=key==="sigma-rectified"?"auto":"800px";
         courtImage.hidden = !art;
         field.classList.toggle("illustrated-court",Boolean(art));
         if (art && courtImage.getAttribute("src") !== art) courtImage.src = art;
