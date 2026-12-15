@@ -19,7 +19,7 @@ export async function verifyFilm({evaluate,send}){
     const value=await new Promise(resolve=>{
       worker.onmessage=({data})=>{if(!data.stage)resolve(data)};
       worker.onerror=()=>resolve({error:"Worker failed"});
-      worker.postMessage({... ${JSON.stringify({id,asset,version})},parts},parts.map(p=>p.bytes));
+      worker.postMessage({... ${JSON.stringify({id,asset,version})},checkRules:true,parts},parts.map(p=>p.bytes));
     });
     clearInterval(timer);worker.terminate();
     if(value.error)return value;

@@ -66,6 +66,16 @@ function filmCarries(data,ids) {
   }
   return {carries,partialPossession:carries.length!==pickups.length};
 }
+// libfilmshell's Generic Ball, Gravity Hammer and Energy Sword tags. Used
+// only to qualify additional custom variants on a verified Sigma map.
+export function hasGrifballLoadouts(film,compact) {
+  if(!compact.carries?.length||compact.roster.length!==8)return false;
+  return compact.roster.every(({id})=>{
+    const weapons=film.player_states?.[id]?.weapons||[];
+    const hammer=weapons.find(w=>["841ac5e5","00007ee6"].includes(w.weapon));
+    return hammer&&weapons.some(w=>w.tick===hammer.tick&&["4ff3937e","0000ae3c","0c55765f"].includes(w.weapon));
+  });
+}
 export function filmData(data) {
   const active=new Set(data.lives.filter(l=>l.samples?.length).map(l=>l.player));
   const playing=data.players.filter(p=>active.has(p.id));

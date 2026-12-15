@@ -1,6 +1,6 @@
-import {filmData,decode} from "./replay-model.mjs";
+import {filmData,decode,hasGrifballLoadouts} from "./replay-model.mjs";
 
-self.onmessage=async ({data:{id,parts,asset,version}})=>{
+self.onmessage=async ({data:{id,parts,asset,version,checkRules}})=>{
   try{
     const t=performance.now();
     const {instance}=await WebAssembly.instantiate(await (await fetch("/film.wasm")).arrayBuffer());
@@ -23,6 +23,8 @@ self.onmessage=async ({data:{id,parts,asset,version}})=>{
     if(film.header.map_asset_id!==asset||film.header.map_version_id!==version)
       return self.postMessage({error:"The film does not match the requested court version."});
     const compact={...filmData(film),id};
+    if(checkRules&&!hasGrifballLoadouts(film,compact))
+      return self.postMessage({error:"Film decoded, but this custom Sigma mode lacks confirmed Grifball loadouts and ball possession. Replay unavailable."});
     const model=decode(compact);
     const metrics={decodeMs:Math.round(decoded-t),convertMs:Math.round(performance.now()-decoded),wasmBytes:wasm.memory.buffer.byteLength};
     self.postMessage({model,metrics});

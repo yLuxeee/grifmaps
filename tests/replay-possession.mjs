@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {atTime,decode,filmData,gamesFromSeries,numberFor} from "../public/replay-model.mjs";
+import {atTime,decode,filmData,gamesFromSeries,numberFor,hasGrifballLoadouts} from "../public/replay-model.mjs";
 
 // Opt-in integration test. Pass series.json, three source games, a decoded
 // Theater film, then any additional complete AGLA recordings with rosters.
@@ -24,6 +24,9 @@ for(const [i,file] of files.entries()){
   }
   assert.equal(decode({...data,carries:undefined}).possessionKnown,false);
   if(raw.players){
+    assert.equal(hasGrifballLoadouts(raw,data),true);
+    assert.equal(hasGrifballLoadouts(raw,{...data,carries:[]}),false);
+    assert.equal(hasGrifballLoadouts({...raw,player_states:{}},data),false);
     assert.equal(m.carries.length,53);
     assert.equal(m.names[atTime(m,32000).carrier],"Hells Angel cx");
     assert.equal(m.carries.filter(c=>m.events.some(e=>e.kind==="Kill"&&e.ms===c.end&&e.player===c.player)).length,15);
