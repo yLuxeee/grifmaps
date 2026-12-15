@@ -112,7 +112,7 @@ export async function checkStrategyGif({evaluate,waitFor,send,action,change,key,
   await set("End","12");
   await set("Loop",false);
   for (let i=0;i<2;i++) {
-    for (const arena of ["grid","football","basketball","chalk","soccer","ice","infinite-sigma"]) {
+    for (const arena of ["grid","football","basketball","chalk","soccer","ice","infinite-sigma","sigma-orthographic"]) {
       await change("Arena",arena);
       await set("Rate",String(i ? 30 : 10));
       await exportFile("Grifmaps Bait and Refrag",{ms:200,loop:false,res:480},false);

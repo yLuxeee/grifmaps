@@ -4,7 +4,7 @@ import {gifMenu,installGifExport} from "./strategy-gif.mjs";
 const STORAGE = "grifmaps.playbook.v1";
 const categories = ["Offensive","Defensive","Neutral","Custom"];
 const arenas = [["grid","Grid"],["football","Football"],["basketball","Basketball"],["chalk","Chalkboard"],
-  ["soccer","Soccer"],["ice","Ice rink"],["infinite-sigma","Infinite Sigma"],["sigma-rectified","Infinite Sigma — Rectified"]];
+  ["soccer","Soccer"],["ice","Ice rink"],["infinite-sigma","Infinite Sigma"],["sigma-orthographic","Infinite Sigma — Orthographic"]];
 const options = values => values.map(value => {
   const [key,label] = Array.isArray(value) ? value : [value,value];
   return `<option value="${key}">${label}</option>`;
@@ -194,6 +194,7 @@ export function openStrategyEditor(dialog, ordinary, theme, imported) {
     pause();
     loading = true;
     current = clone(value);
+    if(current.board.arena==="sigma-rectified") current.board.arena="sigma-orthographic";
     dirty = false;
     frame = selected = 0;
     history = []; future = []; drafts.clear(); selectedKeys.clear(); eventId = null;

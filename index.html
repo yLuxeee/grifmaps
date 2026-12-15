@@ -1874,7 +1874,7 @@ body[data-theme="grifballhub"]::after{
                 <option value="chalk">Chalkboard</option>
                 <option value="soccer">Soccer Pitch</option>
                 <option value="ice">Ice Rink</option>
-                <option value="infinite-sigma">Infinite Sigma</option><option value="sigma-rectified">Infinite Sigma — Rectified</option>
+                <option value="infinite-sigma">Infinite Sigma</option><option value="sigma-orthographic">Infinite Sigma — Orthographic</option>
               </select>
             </div>
 
@@ -2782,11 +2782,11 @@ body[data-theme="grifballhub"]::after{
           const imageUrl = bg ? getBackgroundImageUrl(bg) : null;
           if (imageUrl) {
             try {
-              const image = await loadImage(imageUrl);
+              const image = await loadImage(backgroundSelect.value==="sigma-orthographic" ? "/sigma-orthographic-4096.webp" : imageUrl);
               drawSolidBackground(exportCtx, rect.width, rect.height);
               exportCtx.save();
               exportCtx.transform(...courtArtPlacement(rect.width,rect.height));
-              exportCtx.drawImage(image,0,0,1200,backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800);
+              exportCtx.drawImage(image,0,0,1200,backgroundSelect.value==="sigma-orthographic"?1200*22.652999/30.172096:800);
               exportCtx.restore();
             } catch (error) {
               drawSolidBackground(exportCtx, rect.width, rect.height);
@@ -3508,7 +3508,7 @@ body[data-theme="grifballhub"]::after{
       // ---- Background presets (inline SVG data URLs) ----
       const bgPresets = {
         grid: null,
-        "sigma-rectified": "url(/sigma-rectified.webp)",
+        "sigma-orthographic": "url(/sigma-orthographic.webp)",
 
         football: svgDataUrl(`
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
@@ -3659,10 +3659,10 @@ body[data-theme="grifballhub"]::after{
       const courtImage = document.getElementById("courtArt");
 
       function courtArtPlacement(width,height) {
-        const H = backgroundSelect.value === "sigma-rectified" ? 1200*22.652999/30.172096 : 800;
+        const H = backgroundSelect.value === "sigma-orthographic" ? 1200*22.652999/30.172096 : 800;
         const scale = isVerticalCourt ? Math.min(width/H,height/1200) : Math.min(width/1200,height/H);
-        return isVerticalCourt ? [0,-scale,scale,0,(width-(backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800)*scale)/2,(height+1200*scale)/2] :
-          [scale,0,0,scale,(width-1200*scale)/2,(height-(backgroundSelect.value==="sigma-rectified"?1200*22.652999/30.172096:800)*scale)/2];
+        return isVerticalCourt ? [0,-scale,scale,0,(width-(backgroundSelect.value==="sigma-orthographic"?1200*22.652999/30.172096:800)*scale)/2,(height+1200*scale)/2] :
+          [scale,0,0,scale,(width-1200*scale)/2,(height-(backgroundSelect.value==="sigma-orthographic"?1200*22.652999/30.172096:800)*scale)/2];
       }
 
       function alignSigmaImage() {
@@ -3679,9 +3679,10 @@ body[data-theme="grifballhub"]::after{
       }).observe(field);
 
       function applyBackgroundPreset(key) {
+        if(key==="sigma-rectified") key="sigma-orthographic";
         const art = getBackgroundImageUrl(bgPresets[key]);
-        field.classList.toggle("rectified-court",key==="sigma-rectified");
-        courtImage.style.height=key==="sigma-rectified"?"auto":"800px";
+        field.classList.toggle("rectified-court",key==="sigma-orthographic");
+        courtImage.style.height=key==="sigma-orthographic"?"auto":"800px";
         courtImage.hidden = !art;
         field.classList.toggle("illustrated-court",Boolean(art));
         if (art && courtImage.getAttribute("src") !== art) courtImage.src = art;
@@ -4341,6 +4342,7 @@ body[data-theme="grifballhub"]::after{
           }
           if (themeOptions.some(t => t.value === prefs.theme)) setTheme(prefs.theme);
           else if (prefs.theme) setTheme(defaultTheme);
+          if(prefs.arena==="sigma-rectified") prefs.arena="sigma-orthographic";
           if ([...backgroundSelect.options].some(o => o.value === prefs.arena)) {
             backgroundSelect.value = prefs.arena;
             applyBackgroundPreset(prefs.arena);
@@ -4606,7 +4608,7 @@ body[data-theme="grifballhub"]::after{
               setTheme(snapshot.theme,true);
               dotSizeControl.value = snapshot.size;
               handleDotSizeChange(snapshot.size);
-              backgroundSelect.value = snapshot.arena;
+              backgroundSelect.value = snapshot.arena==="sigma-rectified"?"sigma-orthographic":snapshot.arena;
               applyBackgroundPreset(snapshot.arena);
               quizModeToggle?.setAttribute("aria-pressed",String(snapshot.quiz));
               sessionReady = false;
@@ -4684,7 +4686,7 @@ body[data-theme="grifballhub"]::after{
             setTheme(theme,true);
             dotSizeControl.value = snapshot.playerSize ?? 52;
             handleDotSizeChange(dotSizeControl.value);
-            backgroundSelect.value = snapshot.arena;
+            backgroundSelect.value = snapshot.arena==="sigma-rectified"?"sigma-orthographic":snapshot.arena;
             applyState({...snapshot,drawing});
             applyBackgroundPreset(snapshot.arena);
           },

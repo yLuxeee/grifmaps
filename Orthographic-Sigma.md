@@ -1,0 +1,10 @@
+# Orthographic Sigma
+The final floor is a direct texture-color render from the isolated Sigma Blender copy. Nested Principled material groups feed emission to remove cast shadows and reflections. A global BGR multiplier [1.015,0.965,0.89] gives the selected blue-gray appearance. Only the three photographed plates are composited from the rectified source. No missing-floor patch is used. The render is cropped from the surveyed 31x23.25 orthographic frame to 30.172096x22.652999. The crop has no alpha gaps.
+
+Website uses a 2048 lossless WebP. A separate 4096 WebP is loaded for PNG/GIF rendering. Rectified is removed from selectors; its arena ID falls back to Orthographic on load. Names, coordinates, routes, drawing rasters and strategy files are left intact. The original Infinite Sigma remains available.
+
+Calibration is provisional: photographed plates at approximately -14.166 and +14.186 scene units, not the ±12 animation locators. The map image corners and camera transform are geometrically measured, but neither scene-to-Halo scale nor exact scoring volumes is verified. Raw profile remains center [16361,16410], length 2200, width 1600, rotation -90, until exact Forge version and coordinate landmarks are available. Debug overlay retains raw coordinates and estimated visual objectives.
+
+AGLA 013–015 cover about 197000 samples with consistent channel bounds. They do not independently establish collision edges. No Halo token was present in this session. Authorized retrieval utility remains local. tools/decode-film.mjs wraps the MIT upstream Rust JSON example with exclusive output creation and removes incomplete output on failure. Requires a separate libfilmshell checkout and Rust. No raw Theater decode was claimed or tested. JSON import accepts independent local decoded films with stable 4v4 teams. Aim interpolation now follows the shortest angular path.
+
+Supabase investigation: project rfsxwtjukngsoyrmipui hostname did not resolve. Both connected management accounts returned permission denied. No configuration, costs, regions or data changed. Hosted multiplayer verification remains blocked until access and availability are restored.

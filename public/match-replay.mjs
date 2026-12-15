@@ -60,8 +60,8 @@ const menu=`
         <button data-action="gifSettings" aria-expanded="false">Export GIF</button>${button("Convert","Convert to Strategy")}
       </div>
       ${gifMenu.replace("> Callouts","> Events").replace("> Paths","> Trails")}
-      <details class="strategy-card"><summary>Infinite Sigma · provisional calibration</summary>
-        <p>Estimated from spawn clusters, not surveyed Forge landmarks. Adjust raw axes for different builds. Distances use the fitted court length. Hidden players have no continuous samples.</p>
+      <details class="strategy-card"><summary>Orthographic Sigma · provisional raw-coordinate fit</summary>
+        <p>Background geometry is measured in the Blender scene. Raw replay scale and scoring volumes remain estimated. Yellow points are visual plates, not verified Halo objectives. Adjust the fit for each Forge version. Distances are relative to fitted length.</p>
         <div class="strategy-toolbar">${Object.entries(calibrationFields).map(([id,title])=>'<label>'+title+' <input id="rp'+id+'" type="number" value="'+sigma[id]+'"></label>').join("")}
         ${check("Flip","Invert across width")}${button("Reset","Reset fit")}</div>
       </details>
@@ -201,7 +201,7 @@ export function openReplay(dialog,ordinary,theme) {
     get("Rotate").textContent="Vertical court";
     get("Help").open=false;
     if (!layer) initCourt();
-    await board.load({...ordinary,arena:"sigma-rectified",isVerticalCourt:false,drawing:null,playArrows:[],playerSize:30,
+    await board.load({...ordinary,arena:"sigma-orthographic",isVerticalCourt:false,drawing:null,playArrows:[],playerSize:30,
       fieldPoints:[{x:3.0494,y:50},{x:97.0163,y:50}],
       markers:model.names.map((label,i)=>({x:50,y:50,label,hidden:false,rotation:0,highlight:false,thrust:false,color:color(i)}))},theme);
     setDraw(false);

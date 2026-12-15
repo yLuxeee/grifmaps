@@ -53,6 +53,14 @@ export async function replayCheck({evaluate,send,errors}) {
   await evaluate('rpConvert.click()');
   await wait('document.querySelectorAll(".strategy-key").length>50');
   assert.equal(await evaluate('strategyTime.valueAsNumber'),0);
+  assert.equal(await evaluate('strategyArena.value'),"sigma-orthographic");
+  assert.equal(await evaluate('[...strategyArena.options].some(o=>o.value==="sigma-rectified")'),false);
+
+  assert.equal(await evaluate('JSON.stringify(localStorage)=== '+JSON.stringify(original)),true);
+  await evaluate('window.legacyCourt=strategyEditor.querySelector("iframe").contentWindow.strategyBoard.snapshot();window.legacyCourt.arena="sigma-rectified";window.confirm=()=>true;strategyEditor.close()');
+  await wait('strategyEditor.children.length===0');
+  await evaluate('(async()=>{const {openStrategyEditor}=await import("/strategy-editor.mjs");const {makeStrategy}=await import("/strategy-model.mjs");openStrategyEditor(strategyEditor,legacyCourt,document.body.dataset.theme,makeStrategy(legacyCourt));})()');
+  await wait('document.querySelector("#strategyArena")?.value==="sigma-orthographic" && strategyEditor.querySelector("iframe")?.contentWindow.strategyBoard?.snapshot().arena==="sigma-orthographic"');
   assert.equal(await evaluate('JSON.stringify(localStorage)=== '+JSON.stringify(original)),true);
   assert.deepEqual(errors,[]);
   console.log("Verified live AGLA game, carry, playback, jump, orientation, mobile width, exports and conversion without changing storage.");

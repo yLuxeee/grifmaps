@@ -138,7 +138,8 @@ export function sample(track,ms) {
   if (a.ms===ms) return {...a,i,recorded:true};
   if (!connected(a,b)) return null;
   const f=(ms-a.ms)/(b.ms-a.ms);
-  return {...a,x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,i,recorded:false};
+  const yaw=a.yaw!=null&&b.yaw!=null ? a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*f : a.yaw;
+  return {...a,x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,yaw,i,recorded:false};
 }
 export function atTime(model,ms) {
   const {tracks,carries,events}=model;

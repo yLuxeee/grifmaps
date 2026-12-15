@@ -1,0 +1,20 @@
+import {spawn} from "node:child_process";
+import {open,unlink} from "node:fs/promises";
+import path from "node:path";
+// Run an independently obtained MIT libfilmshell checkout. No tokens or server calls.
+const [checkout,chunks,output]=process.argv.slice(2);
+if(!checkout||!chunks||!output) {
+  console.error("Usage: node tools/decode-film.mjs LIBFILMSHELL_CHECKOUT FILM_FOLDER NEW_JSON_FILE");
+  process.exitCode=1;
+} else {
+  const file=await open(output,"wx",0o600);
+  const done=await new Promise(resolve=>{
+    const child=spawn("cargo",["run","--release","--features","serde","--example","json","--",path.resolve(chunks)],
+      {cwd:path.resolve(checkout),stdio:["ignore",file.fd,"inherit"],shell:false});
+    child.on("error",err=>{console.error(err.code==="ENOENT"?"Install Rust to run the local film decoder.":"Unable to start the local decoder.");resolve(false);});
+    child.on("exit",code=>resolve(code===0));
+  });
+  await file.close();
+  if(!done) {await unlink(output);process.exitCode=1;}
+  else console.log("Decoded film saved. Open JSON in Match Replay and verify the court fit.");
+}

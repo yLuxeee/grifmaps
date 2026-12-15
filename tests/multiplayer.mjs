@@ -258,8 +258,8 @@ try {
   await guest.check('markers[0].dataset.label==="Ace"');
   await guest.evaluate('savedList.querySelector(".saved-position button").click()');
   await host.check('markers[0].dataset.x==="82.00" && markers[0].dataset.label==="Ace"');
-  await host.evaluate('toggleCourtOrientationButton.click();backgroundSelect.value="infinite-sigma";backgroundSelect.dispatchEvent(new Event("change",{bubbles:true}))');
-  await guest.check('isVerticalCourt && backgroundSelect.value==="infinite-sigma"');
+  await host.evaluate('toggleCourtOrientationButton.click();backgroundSelect.value="sigma-orthographic";backgroundSelect.dispatchEvent(new Event("change",{bubbles:true}))');
+  await guest.check('isVerticalCourt && backgroundSelect.value==="sigma-orthographic"');
   assert.equal(await value(guest,"localStorage.getItem(formationKey)"),guestPersonal);
   assert.equal(await value(host,"localStorage.getItem(formationKey)"),hostPersonal);
 
@@ -285,7 +285,7 @@ try {
   await host.check('lobbyCount.textContent==="3/4" && lobbyShareCode.textContent!=='+JSON.stringify(code));
   const freshCode = await value(host,"lobbyShareCode.textContent");
   await fifth.submit("join","Late",freshCode);
-  await fifth.check('lobbyStatus.textContent==="Connected" && markers[0].dataset.label==="Shrek" && isVerticalCourt && document.body.dataset.theme==="like-clockwork" && dotSizeControl.value==="62" && backgroundSelect.value==="infinite-sigma"');
+  await fifth.check('lobbyStatus.textContent==="Connected" && markers[0].dataset.label==="Shrek" && isVerticalCourt && document.body.dataset.theme==="like-clockwork" && dotSizeControl.value==="62" && backgroundSelect.value==="sigma-orthographic"');
   await guest.evaluate(`(() => {
     const saved=JSON.parse(localStorage.getItem(sessionKey));
     saved.board.markers[0].label="From another personal tab";
