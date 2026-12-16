@@ -90,7 +90,10 @@ async function openBoard() {
   }
 try {
   await openBoard();
-  if (process.env.BINARY_FILM) {
+  if (process.env.CHECK_HALO_SESSION) {
+    const {checkSession}=await import("./halo-session.mjs");
+    await checkSession({send,evaluate});
+  } else if (process.env.BINARY_FILM) {
     const {verifyFilm}=await import("./wasm.mjs");
     await verifyFilm({evaluate,send});
   } else if (process.env.REPLAY_OUTPUT) {

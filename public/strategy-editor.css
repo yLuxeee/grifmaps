@@ -78,6 +78,12 @@
 #strategyEditor.match-replay #rpLink {flex:1 1 19rem}
 #strategyEditor.match-replay #rpSeries {width:min(100%,32rem)}
 #strategyEditor.match-replay :is(output,small,p) {line-height:1.45;overflow-wrap:anywhere}
+#strategyEditor.match-replay #rpRounds[hidden], #strategyEditor.match-replay label[hidden] {display:none}
+.rp-track {position:relative;display:flex;align-items:center}
+#rpTicks {position:absolute;inset:0 8px;pointer-events:none}
+#rpTicks i {position:absolute;bottom:100%;width:2px;height:6px;background:currentColor}
+#rpRounds:not([hidden]) {display:flex;align-items:center;gap:4px;max-width:100%;min-width:0}
+#rpRounds select {min-width:0;max-width:min(100%,45ch)}
 #strategyEditor.match-replay #rpScrub {width:100%;padding:0;margin:0;cursor:pointer}
 #strategyEditor.match-replay :is(#rpRoster,#rpJumps) {display:grid;grid-template-columns:1fr 1fr;gap:.3rem}
 #strategyEditor.match-replay #rpRoster {grid-template-rows:repeat(4,auto);grid-auto-flow:column}

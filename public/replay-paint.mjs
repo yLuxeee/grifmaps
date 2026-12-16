@@ -1,4 +1,4 @@
-import {atTime,aimVector,orientPoint,project,trail,describe,before,sample,numberFor} from "./replay-model.mjs";
+import {atTime,aimVector,orientPoint,project,trail,describe,before,numberFor} from "./replay-model.mjs";
 
 export const color=i=>i<4?"#ef4444":"#3b82f6";
 export function paintReplay(ctx,width,height,view,ms,options) {
@@ -32,14 +32,15 @@ export function paintReplay(ctx,width,height,view,ms,options) {
     ctx.setLineDash([4,4]);line([a,b],"#fff",2);ctx.setLineDash([]);
     state.distance=Math.hypot(a.x-b.x,a.y-b.y)/c.length*100;
   }
-  if (options.callouts && view.locations) {
+  if (view.locations) {
     for(let i=before(model.events,ms);i>=0&&ms-model.events[i].ms<5000;i--) {
       const e=model.events[i];
       if(e.kind!=="Kill") continue;
-      const p=sample(model.tracks[e.player],e.ms);
+      const p=e.site;
       if(p) {
         const [x,y]=xy(p);
-        ctx.fillStyle="#240910";ctx.fillText("✕",x,y);
+        ctx.save();ctx.font="bold 18px sans-serif";ctx.strokeStyle="white";ctx.lineWidth=3;
+        ctx.strokeText("✕",x,y);ctx.fillStyle="#240910";ctx.fillText("✕",x,y);ctx.restore();
       }
     }
   }

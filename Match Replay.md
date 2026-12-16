@@ -1,6 +1,6 @@
 # Match Replay · experimental
 
-Choose **Match Replay → Watch AGLA 013**. Scrub to 34.200 seconds to see the opening carry. Use Set in and Set out for a short clip. Convert to Strategy opens an unsaved copy. Its visibility keys represent track gaps, never presumed deaths. The recording and annotations live in memory until closed or replaced. Use Save strategy in the editor to keep the copy.
+Open **Match Replay** and import https://lateleague.org/agla/match/season10/pro/013. Scrub to 34.200 seconds to see the opening carry. Use Set in and Set out for a short clip. Convert to Strategy opens an unsaved copy. Its visibility keys represent track gaps, never presumed deaths. The recording and annotations live in memory until closed or replaced. Use Save strategy in the editor to keep the copy.
 
 ## Recording used
 

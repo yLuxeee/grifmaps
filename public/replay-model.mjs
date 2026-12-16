@@ -173,7 +173,14 @@ export function decode(input) {
   carries.sort((a,b)=>a.start-b.start);
   const stops=tracks.map(()=>[]);
   for(const e of events){
-    if(e.kind==="Kill") stops[e.player].push(e.ms);
+    if(e.kind==="Kill"){
+      stops[e.player].push(e.ms);
+      // A life typically ends one tick before the kill event. Never sample
+      // across a respawn or label an unexplained track gap as a death.
+      const track=tracks[e.player],p=track[before(track,e.ms)];
+      if(p&&e.ms-p.ms<=100&&data.lives[p.segment].death===e.ms)
+        e.site={x:p.x,y:p.y};
+    }
     if(["Goal","Round start","Round end"].includes(e.kind)) for(const times of stops) times.push(e.ms);
   }
   for(const times of stops) times.sort((a,b)=>a-b);

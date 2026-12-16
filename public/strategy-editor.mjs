@@ -20,6 +20,7 @@ export function openStrategyEditor(dialog, ordinary, theme, imported) {
   dialog.innerHTML = `
     <header class="strategy-header"><h2>Strategy Editor</h2>${button("close","Close")}</header>
     <div class="strategy-content">
+      <small>The Strategy Editor is currently in beta. Some features may not work as expected.</small>
       <div class="strategy-meta">
         <label>Strategy name <input id="strategyName" maxlength="80"></label>
         <label>Callout <input id="strategyCallout" maxlength="32"></label>

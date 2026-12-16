@@ -1,7 +1,8 @@
 import {FPS,clip} from "./strategy-model.mjs";
 import {action,importHalo} from "./halo-import.mjs";
 let cached;
-import {source,example,before,describe,playerLabel,project,replayGoals,orientationKey,sigma,toStrategy} from "./replay-model.mjs";
+import {replayRounds} from "./replay-rounds.mjs";
+import {source,before,describe,playerLabel,project,replayGoals,orientationKey,sigma,toStrategy} from "./replay-model.mjs";
 import {paintReplay,color} from "./replay-paint.mjs";
 import {gifMenu,installGifExport} from "./strategy-gif.mjs";
 import {openStrategyEditor} from "./strategy-editor.mjs";
@@ -19,7 +20,7 @@ const menu=`
       <input aria-label="Match link or ID" id="rpLink" placeholder="AGLA game URL, HaloQuery link or match ID" maxlength="500" required>
       <button id="rpLoad">Import match</button>
       <button type="button" id="rpCancel" hidden>Cancel import</button>
-      ${button("Example","Watch AGLA 013")}${button("Open","Open JSON")}
+      ${button("Open","Open JSON")}
       <input hidden type="file" id="rpFile" accept=".json,application/json">
     </form>
     <section class="strategy-card" id="rpAuth" hidden>
@@ -30,19 +31,25 @@ const menu=`
     <details id="rpHelp"><summary>Supported sources</summary>
       <p>Use a HaloQuery link or match ID for an authorized Theater download. Only verified Sigma Grifball matches are supported. LateLeague links and local JSON still work without sign-in.</p>
       <p>Each sign-in lasts up to 30 minutes. The last imported match stays in this tab until removed or refreshed. <a href="/film-licenses.txt" target="_blank" rel="noreferrer">Decoder licenses</a></p>
-      ${button("Logout","Sign out of Halo")}
+      ${button("Logout","Disconnect Xbox Account")}
+      <small>Clears this site’s Xbox session in this browser and the replay cache in this tab. Microsoft stays signed in and app permissions stay in place.</small>
     </details>
     <output id="rpStatus" role="status"></output>
     <div id="rpStudio" hidden>
       <div class="rp-layout">
         <div class="rp-stage">
           <iframe title="Match replay court" src="/?strategy-court=1"></iframe>
-          <input type="range" id="rpScrub" min="0" step="1" aria-label="Replay time">
+          <div class="rp-track"><div id="rpTicks" aria-hidden="true"></div><input type="range" id="rpScrub" min="0" step="1" aria-label="Replay time"></div>
           <div class="strategy-toolbar">
             ${button("Play","Play")}${button("Prev","−1 frame")}${button("Next","+1 frame")}
             <label>Seconds <input id="rpTime" type="number" step=".001"></label>
             <select id="rpSpeed" aria-label="Playback speed">${[.25,.5,1,2,4].map(n=>'<option '+(n===1?'selected':'')+' value="'+n+'">'+n+'×</option>').join("")}</select>
             <output id="rpClock"></output>
+          </div>
+          <div id="rpRounds" hidden>
+              <button type="button" id="rpBackRound" aria-label="Previous round" title="Previous round">‹</button>
+              <select id="rpRound" aria-label="Jump to round"></select>
+              <button type="button" id="rpNextRound" aria-label="Next round" title="Next round">›</button>
           </div>
         </div>
         <aside class="strategy-card strategy-stack">
@@ -50,7 +57,7 @@ const menu=`
           <div id="rpRoster"></div>
           <output id="rpFocus"></output><output id="rpSpacingReadout" hidden></output>
           <div class="strategy-toolbar">${check("Distance","Distance to")}<select id="rpCompare" aria-label="Compare with"></select></div>
-          <strong>Match events</strong><select id="rpRound" aria-label="Jump to round" hidden></select>
+          <strong>Match events</strong>
           <select id="rpEvent" aria-label="Jump to event"></select>
           <div class="strategy-toolbar" id="rpJumps"></div>
           <output id="rpFeed"></output>
@@ -92,7 +99,7 @@ export function openReplay(dialog,ordinary,theme) {
   const status=text=>get("Status").textContent=text;
   function busy(value){
     get("Cancel").hidden=!value;
-    for(const key of ["Load","Example","Open","Reopen"])get(key).disabled=value;
+    for(const key of ["Load","Open","Reopen"])get(key).disabled=value;
     if(!value){get("Auth").hidden=true;get("Code").textContent=""}
   }
   function cacheInfo(){
@@ -105,11 +112,12 @@ export function openReplay(dialog,ordinary,theme) {
   on("Cancel",()=>{stopRequest();status("Import cancelled.")});
   on("Logout",async()=>{
     stopRequest();cached=null;cacheInfo();
-    try{await action("logout");status("Signed out of Halo.")}
-    catch{status("Sign-out failed. Check your connection and retry.")}
+    try{await action("logout");status("Xbox disconnected from Grifmaps.")}
+    catch{status("Disconnect failed. Check your connection and retry.")}
   });
   const iframe=dialog.querySelector("iframe");
   const view={calibration:{...sigma},vertical:false,selected:0,compare:4};
+  let rounds=[];
   let board,model,ms,layer,raf,playing=false,drawing=false,worker,request,converted;
   const ready=new Promise(resolve=>iframe.onload=()=>{
     board=iframe.contentWindow.strategyBoard;
@@ -184,7 +192,7 @@ export function openReplay(dialog,ordinary,theme) {
     } catch(e) {if (request===controller){stopRequest();status(e.message)}}
   }
   get("Form").onsubmit=e=>{e.preventDefault();load();};
-  on("Example",()=>{get("Link").value=example;load();});
+
   on("Open",()=>get("File").click());
   get("File").onchange=()=>{const file=get("File").files[0];if(file)load(file);get("File").value="";};
   function fit() {
@@ -244,18 +252,27 @@ export function openReplay(dialog,ordinary,theme) {
     }));
     get("Compare").replaceChildren(...order.map(i=>new Option(playerLabel(model,i),i)));get("Compare").value=4;
     options(get("Event"),["Jump to event…",...model.events.map(e=>clock(e.ms)+" · "+describe(model,e))]);
-    const rounds=model.events.filter(e=>e.kind==="Round start"||e.kind==="Round observed");
-    get("Round").hidden=!rounds.length;
-    options(get("Round"),["Jump to round…",...rounds.map((e,i)=>"Round "+(e.number||i+1)+" · "+clock(e.ms))]);
-    get("Round").onchange=e=>{const entry=rounds[e.target.value-1];if(entry)seek(entry.ms);e.target.value=0;};
-    const kinds=["Carry begins","Kill","Goal","Round start"];
+    rounds=replayRounds(model);
+    get("Rounds").hidden=!rounds.length;
+    options(get("Round"),rounds.map((r,i)=>`Round ${i+1} of ${rounds.length} · ${clock(r.ms)} · ${r.method}`));
+    get("Round").title="Round starts use the first recorded spawn unless explicitly recorded.";
+    get("Ticks").replaceChildren(...rounds.map(r=>{
+      const tick=document.createElement("i");
+      tick.style.left=(r.ms-model.start)*100/(model.end-model.start)+"%";
+      return tick;
+    }));
+    const jump=i=>{if(rounds[i])seek(rounds[i].ms);};
+    get("Round").onchange=e=>jump(e.target.selectedIndex);
+    on("BackRound",()=>jump(before(rounds,ms)-1));
+    on("NextRound",()=>jump(before(rounds,ms)+1));
+    const kinds=["Carry begins","Kill","Goal"];
     get("Jumps").replaceChildren();
     for(const [i,kind] of kinds.entries()) {
       const entries=model.events.filter(e=>e.kind===kind);
       if (!entries.length) continue;
       for(const d of [-1,1]) {
         const b=document.createElement("button");
-        b.textContent=(d<0?"‹ ":"› ")+["Carry","Kill","Goal","Round"][i];
+        b.textContent=(d<0?"‹ ":"› ")+["Carry","Kill","Goal"][i];
         b.title=(d<0?"Previous ":"Next ")+kind;
         b.onclick=()=>{
           const target=d<0?entries.findLast(e=>e.ms<ms-.5):entries.find(e=>e.ms>ms+.5);
@@ -266,7 +283,8 @@ export function openReplay(dialog,ordinary,theme) {
     }
     const missing=kinds.slice(1).filter(k=>!model.events.some(e=>e.kind===k));
     get("Coverage").textContent=missing.length?"No timestamps for "+missing.map(k=>k.toLowerCase()+"s").join(", ")+".":"";
-    get("Locations").disabled=!model.events.some(e=>e.kind==="Kill");
+    get("Locations").closest("label").hidden=!model.events.some(e=>e.site);
+    get("Locations").closest("label").title="Last recorded victim position within 100 ms of a confirmed kill. Visible for five seconds.";
     for(const key of ["From","To","Time","Scrub"]) {
       const n=key==="Scrub"?1:1000;
       get(key).min=model.start/n;get(key).max=model.end/n;
@@ -305,6 +323,12 @@ export function openReplay(dialog,ordinary,theme) {
     if(recent?.interval!=null) timing=" · "+(recent.interval/1000).toFixed(3)+"s since prior swing";
     get("Feed").textContent=(current>=0?"Carrier · "+playerLabel(model,current):model.possessionKnown?"No carrier":"Possession unavailable")+
       (last.event?" | "+clock(last.event.ms)+" "+describe(model,last.event)+timing:"");
+    if(rounds.length){
+      const i=before(rounds,ms);
+      get("Round").selectedIndex=i;
+      get("BackRound").disabled=i<=0;
+      get("NextRound").disabled=i>=rounds.length-1;
+    }
     get("Scrub").value=ms;
     if(document.activeElement!==get("Time"))get("Time").value=(ms/1000).toFixed(3);
     get("Clock").textContent=clock(ms)+" / "+clock(model.end);

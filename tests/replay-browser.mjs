@@ -18,7 +18,7 @@ export async function replayCheck({evaluate,send,errors}) {
   await wait('typeof sessionReady!=="undefined" && sessionReady');
   const original=await evaluate('JSON.stringify(localStorage)');
   await evaluate('openReplay.click()');
-  await wait('document.querySelector("#rpExample")');
+  await wait('document.querySelector("#rpLink") && !document.querySelector("#rpExample")');
   const started=Date.now();
   async function checkControls(){
     assert.deepEqual(await evaluate('[...rpRoster.children].map(b=>Number(b.textContent[0]))'),[1,2,3,4,5,6,7,8]);
@@ -50,6 +50,11 @@ export async function replayCheck({evaluate,send,errors}) {
     assert.ok(await evaluate('!rpFlipH.checked&&!rpFlipV.checked'));
     console.log("Local film load",Date.now()-started,await evaluate("rpStatus.value"));
     await checkControls();
+    if(process.env.REPLAY_FILE.includes("film-00c8ea66")){
+      assert.ok(await evaluate('rpRound.length===8 && !rpLocations.closest("label").hidden'));
+      await evaluate('rpLocations.click();rpTime.value=35.7;rpTime.onchange({target:rpTime});rpRound.scrollIntoView({block:"nearest"})');
+      await shot("DeathSites.png");
+    }
     await evaluate("rpPlay.click()");
     const initial=await evaluate("rpClock.value");
     await wait("rpClock.value!=="+JSON.stringify(initial));
@@ -66,10 +71,19 @@ export async function replayCheck({evaluate,send,errors}) {
   }
   await evaluate('rpLink.value="invalid";rpForm.requestSubmit()');
   await wait('rpStatus.value.includes("Enter a Halo")');
-  await evaluate('rpExample.click()');
+  await evaluate('rpLink.value="https://lateleague.org/agla/match/season10/pro/013";rpForm.requestSubmit()');
   await wait('document.querySelectorAll("#rpRoster button").length===8 && rpClock.value');
   console.log("load",Date.now()-started,await evaluate('[rpStatus.value,rpClock.value,rpEvent.options.length]'));
   await checkControls();
+  assert.ok(await evaluate('rpRound.length===7 && rpTicks.children.length===7 && rpLocations.closest("label").hidden'));
+  await evaluate("rpNextRound.click()");
+  assert.ok(await evaluate("rpRound.selectedIndex===1 && rpTime.valueAsNumber===283.567"));
+  await evaluate('rpRound.scrollIntoView({block:"nearest"})');
+  await shot("Rounds.png");
+  await evaluate("rpBackRound.click()");
+  assert.equal(await evaluate("rpRound.selectedIndex"),0);
+  await evaluate("rpRound.selectedIndex=4;rpRound.dispatchEvent(new Event('change'))");
+  assert.equal(await evaluate("rpTime.valueAsNumber"),560.917);
   assert.match(await evaluate("rpSource.textContent"),/47f5557a/);
   await evaluate('rpTime.value=34.2;rpTime.onchange({target:rpTime})');
   assert.match(await evaluate('rpFeed.value'),/Hells Angel cx/);
